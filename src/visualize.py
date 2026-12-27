@@ -38,7 +38,10 @@ POLICY_LABELS = {
     "prefix_aware_baseline": "Prefix-Aware Heuristic",
     "static_concentration": "Static Concentration",
     "counterfactual_direct": "Version A: Direct Only",
-    "counterfactual_full": "Version B: Direct + Indirect",
+    "covercache": "CoverCache",
+    "counterfactual_full": "Version B: Raw Direct+Indirect",
+    "counterfactual_reg_noblk": "Version C (No Block)",
+    "counterfactual_coordinated": "Version C: Coordinated (Ours)",
 }
 
 POLICY_COLORS = {
@@ -50,7 +53,10 @@ POLICY_COLORS = {
     "prefix_aware_baseline": "#e9c46a",
     "static_concentration": "#8d5b4c",
     "counterfactual_direct": "#457b9d",
-    "counterfactual_full": "#1b4332",
+    "covercache": "#d62828",
+    "counterfactual_full": "#2d6a4f",
+    "counterfactual_reg_noblk": "#52b788",
+    "counterfactual_coordinated": "#081c15",
 }
 
 WORKLOAD_LABELS = {
@@ -309,17 +315,200 @@ def plot_exp2_dynamics(results_dir: Path, fig_dir: Path) -> Path:
     return out_path
 
 
+
+
+def plot_phase2_theory_and_oracle(results_dir: Path, fig_dir: Path) -> Path:
+    che_df = pd.read_csv(results_dir / "phase2_che_validation.csv")
+    lad_df = pd.read_csv(results_dir / "phase2_majorization_ladder.csv")
+
+    fig, axes = plt.subplots(1, 2, figsize=(12.8, 4.6))
+
+    # Left: Che analytical prediction vs simulated misses across all 24 conditions
+    for pname, col, mk in [("Distributed", "#e07a5f", "o"), ("Concentrated", "#1b4332", "^")]:
+        sub = che_df[che_df["placement"] == pname]
+        axes[0].scatter(
+            sub["che_predicted_misses"],
+            sub["simulated_misses_mean"],
+            label=pname,
+            color=col,
+            marker=mk,
+            s=65,
+            edgecolor="#222",
+            linewidth=0.6,
+            zorder=3,
+        )
+    max_v = max(float(che_df["che_predicted_misses"].max()), float(che_df["simulated_misses_mean"].max())) * 1.05
+    axes[0].plot([0, max_v], [0, max_v], linestyle="--", color="#555", linewidth=1.1, label="Exact match (y = x)")
+    mean_err = float(che_df["abs_rel_error_pct"].mean())
+    axes[0].text(0.05, 0.85, f"Mean Abs. Rel. Error: {mean_err:.2f}%", transform=axes[0].transAxes, fontsize=9.5, fontweight="bold", bbox=dict(boxstyle="round,pad=0.3", facecolor="#f8f9fa", edgecolor="#ccc"))
+    axes[0].set_xlabel("Che Analytical Predicted Prefix Misses")
+    axes[0].set_ylabel("Simulated Prefix Misses (40-Trial Mean)")
+    axes[0].set_title("Theoretical LRU Model Verification\n(Prefix Caps 2, 4, 6 x Unique Rates 10%..50%)")
+    axes[0].legend(loc="lower right", fontsize=8.8)
+
+    # Right: Schur-concavity majorization ladder
+    x = np.arange(len(lad_df))
+    axes[1].plot(x, lad_df["che_predicted_misses"], marker="o", linewidth=2.2, color="#457b9d", linestyle="--", label="Che Analytical Prediction")
+    axes[1].errorbar(
+        x,
+        lad_df["simulated_misses_mean"],
+        yerr=lad_df["simulated_misses_std"],
+        marker="s",
+        linewidth=2.2,
+        capsize=4,
+        color="#1b4332",
+        label="Simulated Mean (+/- 1 SD)",
+    )
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels([f"HHI={h:.3f}" for h in lad_df["hhi"]], fontsize=8.8)
+    axes[1].set_xlabel("Semantic Cache Document Concentration (Majorization Ladder)")
+    axes[1].set_ylabel("Document Prefix Misses (Identical 40% Semantic Hit Rate)")
+    axes[1].set_title("Schur-Concavity of LRU Miss Rate:\nMonotonic Prefix Savings via Concentration")
+    axes[1].legend(fontsize=8.8)
+
+    fig.tight_layout()
+    out_path = fig_dir / "phase2_theory_and_oracle.png"
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_phase3_matched_window(results_dir: Path, fig_dir: Path) -> Path:
+    df = pd.read_csv(results_dir / "phase3_matched_window_trials.csv")
+    oracle_df = pd.read_csv(results_dir / "phase2_offline_oracle.csv")
+    workloads = ["uniform", "bursty", "changing_popularity", "predictable_sequences", "shuffled_sequences"]
+    policies = [
+        "lfu",
+        "covercache",
+        "static_concentration",
+        "counterfactual_direct",
+        "counterfactual_full",
+        "counterfactual_coordinated",
+    ]
+
+    fig, ax = plt.subplots(figsize=(13.8, 5.4))
+    x = np.arange(len(workloads))
+    width = 0.13
+    offsets = (np.arange(len(policies)) - (len(policies) - 1) / 2.0) * width
+
+    for idx, p in enumerate(policies):
+        means = []
+        cis = []
+        for wl in workloads:
+            vals = df[(df["workload_name"] == wl) & (df["policy_name"] == p)]["total_cost"].to_numpy()
+            means.append(float(np.mean(vals)))
+            cis.append(1.96 * float(np.std(vals, ddof=1)) / np.sqrt(len(vals)))
+        hatch = "//" if p == "counterfactual_coordinated" else None
+        ax.bar(
+            x + offsets[idx],
+            means,
+            width=width,
+            yerr=cis,
+            capsize=2.5,
+            label=POLICY_LABELS[p],
+            color=POLICY_COLORS[p],
+            edgecolor="#1e1e1e",
+            linewidth=0.6,
+            hatch=hatch,
+        )
+
+    # Overlay offline static oracle horizontal markers per workload
+    for i, wl in enumerate(workloads):
+        opt = float(oracle_df[oracle_df["workload"] == wl]["offline_opt_cost"].mean())
+        ax.hlines(opt, i - 0.43, i + 0.43, colors="#000000", linestyles="--", linewidth=1.6, label="Offline Static Oracle S*" if i == 0 else None)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels([WORKLOAD_LABELS[w] for w in workloads])
+    ax.set_ylabel("Total Compute Cost (8,000 Evaluated Requests, P=4, R=1)")
+    ax.set_title("Phase 3 Matched-Window Benchmark (W=1024, 30 Seeds, 95% CI) vs Offline Static Oracle")
+    ax.legend(ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.14), fontsize=8.8)
+
+    fig.tight_layout()
+    out_path = fig_dir / "phase3_matched_window_ablation.png"
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
+def plot_phase5_generalizability(results_dir: Path, fig_dir: Path) -> Path:
+    het_df = pd.read_csv(results_dir / "phase5_heterogeneous_costs.csv")
+    scale_df = pd.read_csv(results_dir / "phase5_scale_sweep.csv")
+    async_df = pd.read_csv(results_dir / "phase5_async_pareto.csv")
+
+    fig, axes = plt.subplots(1, 3, figsize=(15.2, 4.6))
+
+    # Panel 1: Heterogeneous Qasper-like document/output costs
+    het_wls = ["uniform", "changing_popularity", "predictable_sequences"]
+    het_pols = ["lfu", "cost_aware", "covercache", "static_concentration", "counterfactual_direct", "counterfactual_coordinated"]
+    xh = np.arange(len(het_wls))
+    wh = 0.13
+    offs = (np.arange(len(het_pols)) - (len(het_pols) - 1) / 2.0) * wh
+    for i, p in enumerate(het_pols):
+        vals = [het_df[(het_df["workload"] == w) & (het_df["policy"] == p)]["total_cost"].mean() for w in het_wls]
+        axes[0].bar(xh + offs[i], vals, width=wh, label=POLICY_LABELS[p], color=POLICY_COLORS[p], edgecolor="#222", linewidth=0.5)
+    axes[0].set_xticks(xh)
+    axes[0].set_xticklabels([WORKLOAD_LABELS[w] for w in het_wls], fontsize=8.5)
+    axes[0].set_ylabel("Total Compute Cost (Variable P: 1.5x..12x)")
+    axes[0].set_title("Heterogeneous Qasper-Like Costs")
+    axes[0].set_ylim(0, float(het_df.groupby(["workload", "policy"])["total_cost"].mean().max()) * 1.28)
+    axes[0].legend(fontsize=7.3, ncol=2, loc="upper center")
+
+    # Panel 2: Scale sweep (8 -> 16 -> 32 docs)
+    scales = ["8_docs_sem16_pref4", "16_docs_sem32_pref8", "32_docs_sem64_pref12"]
+    scale_lbls = ["8 docs\n(S=16, P=4)", "16 docs\n(S=32, P=8)", "32 docs\n(S=64, P=12)"]
+    sc_pols = ["lfu", "covercache", "static_concentration", "counterfactual_direct", "counterfactual_coordinated"]
+    xs = np.arange(len(scales))
+    ws = 0.15
+    soffs = (np.arange(len(sc_pols)) - (len(sc_pols) - 1) / 2.0) * ws
+    for i, p in enumerate(sc_pols):
+        vals = [scale_df[(scale_df["scale_config"] == s) & (scale_df["policy"] == p)]["cost_per_req"].mean() for s in scales]
+        axes[1].bar(xs + soffs[i], vals, width=ws, label=POLICY_LABELS[p], color=POLICY_COLORS[p], edgecolor="#222", linewidth=0.5)
+    axes[1].set_xticks(xs)
+    axes[1].set_xticklabels(scale_lbls, fontsize=8.5)
+    axes[1].set_ylabel("Mean Compute Cost / Request")
+    axes[1].set_title("Scale Sweep (Uniform Traffic)")
+    axes[1].set_ylim(0, 2.75)
+    axes[1].legend(fontsize=7.3, ncol=2, loc="upper center")
+
+    # Panel 3: Async optimizer interval Pareto curve
+    for wl, col, mk in [("uniform", "#1b4332", "o"), ("predictable_sequences", "#457b9d", "s")]:
+        sub = async_df[async_df["workload"] == wl].groupby("eval_interval")[["total_cost", "optimizer_total_ms"]].mean().reset_index()
+        axes[2].plot(sub["optimizer_total_ms"], sub["total_cost"], marker=mk, linewidth=2.2, color=col, label=WORKLOAD_LABELS[wl].replace("\\n", " "))
+        for _, row in sub.iterrows():
+            iv = int(row["eval_interval"])
+            dy = -13 if iv == 25 else 6
+            dx = -4 if iv == 1 else 3
+            axes[2].annotate(f"T={iv}", (row["optimizer_total_ms"], row["total_cost"]), textcoords="offset points", xytext=(dx, dy), fontsize=8, fontweight="bold")
+    axes[2].set_xlabel("Total Optimizer CPU Time / 10k Reqs (ms)")
+    axes[2].set_ylabel("Total Compute Cost (Lower = Better)")
+    axes[2].set_title("Async Optimizer Pareto Curve\n(Evaluate Every T Misses)")
+    axes[2].legend(fontsize=8.5)
+
+    fig.tight_layout()
+    out_path = fig_dir / "phase5_generalizability.png"
+    fig.savefig(out_path, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 def generate_all_figures(results_dir: Path | str = "results") -> list[Path]:
     rdir = Path(results_dir)
     fdir = rdir / "figures"
     fdir.mkdir(parents=True, exist_ok=True)
-    return [
+    paths = [
         plot_exp1(rdir, fdir),
         plot_exp2_workloads_cost(rdir, fdir),
         plot_exp2_ablation(rdir, fdir),
         plot_exp2_cost_ratio_sweep(rdir, fdir),
         plot_exp2_dynamics(rdir, fdir),
     ]
+    if (rdir / "phase2_che_validation.csv").exists():
+        paths.append(plot_phase2_theory_and_oracle(rdir, fdir))
+    if (rdir / "phase3_matched_window_trials.csv").exists():
+        paths.append(plot_phase3_matched_window(rdir, fdir))
+    if (rdir / "phase5_heterogeneous_costs.csv").exists():
+        paths.append(plot_phase5_generalizability(rdir, fdir))
+    return paths
 
 
 if __name__ == "__main__":

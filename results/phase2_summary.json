@@ -1,0 +1,41 @@
+{
+  "che_mean_abs_rel_error_pct": 1.714735043603883,
+  "che_max_abs_rel_error_pct": 14.83932916622675,
+  "oracle_by_workload": {
+    "bursty": {
+      "offline_opt_cost": 8925.07,
+      "offline_best_conc_cost": 8925.07,
+      "offline_opt_misses": 1088.67,
+      "offline_opt_hr_pct": 42.87,
+      "offline_opt_hhi": 0.25
+    },
+    "changing_popularity": {
+      "offline_opt_cost": 9230.6,
+      "offline_best_conc_cost": 9241.93,
+      "offline_opt_misses": 1313.77,
+      "offline_opt_hr_pct": 50.31,
+      "offline_opt_hhi": 0.24
+    },
+    "predictable_sequences": {
+      "offline_opt_cost": 9831.23,
+      "offline_best_conc_cost": 9831.23,
+      "offline_opt_misses": 1295.03,
+      "offline_opt_hr_pct": 41.86,
+      "offline_opt_hhi": 0.25
+    },
+    "shuffled_sequences": {
+      "offline_opt_cost": 8844.0,
+      "offline_best_conc_cost": 8844.0,
+      "offline_opt_misses": 1297.13,
+      "offline_opt_hr_pct": 54.31,
+      "offline_opt_hhi": 0.25
+    },
+    "uniform": {
+      "offline_opt_cost": 10670.63,
+      "offline_best_conc_cost": 10670.63,
+      "offline_opt_misses": 1477.7,
+      "offline_opt_hr_pct": 40.5,
+      "offline_opt_hhi": 0.25
+    }
+  }
+}

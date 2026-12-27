@@ -302,6 +302,78 @@ def evaluate_full_ring_jit(
     return baseline_cost, direct_cand_gain, direct_evict_losses, full_costs
 
 
+
+
+@njit(cache=True)
+def eval_cache_set_ring_jit(
+    ring_docs: np.ndarray,
+    ring_keys: np.ndarray,
+    ring_P: np.ndarray,
+    ring_R: np.ndarray,
+    start_idx: int,
+    size: int,
+    candidate_keys: np.ndarray,
+    prefix_cap: int,
+) -> tuple[float, int, int]:
+    """Evaluate exact (total_cost, llm_calls, prefix_misses) for an arbitrary semantic cache set over a ring buffer."""
+    buf_len = ring_docs.shape[0]
+    k = candidate_keys.shape[0]
+    lru = np.empty(prefix_cap if prefix_cap > 0 else 1, dtype=np.int32)
+    lru_len = 0
+    total_cost = 0.0
+    llm_calls = 0
+    prefix_misses = 0
+
+    idx = start_idx
+    for _ in range(size):
+        wk = ring_keys[idx]
+        doc = ring_docs[idx]
+        p_val = ring_P[idx]
+        r_val = ring_R[idx]
+        idx += 1
+        if idx == buf_len:
+            idx = 0
+
+        is_hit = False
+        for j in range(k):
+            if candidate_keys[j] == wk:
+                is_hit = True
+                break
+        if is_hit:
+            continue
+
+        llm_calls += 1
+        if prefix_cap == 0:
+            prefix_misses += 1
+            total_cost += p_val + r_val
+            continue
+
+        found = -1
+        for i in range(lru_len):
+            if lru[i] == doc:
+                found = i
+                break
+        if found >= 0:
+            for j in range(found, 0, -1):
+                lru[j] = lru[j - 1]
+            lru[0] = doc
+            total_cost += r_val
+        else:
+            prefix_misses += 1
+            if lru_len < prefix_cap:
+                for j in range(lru_len, 0, -1):
+                    lru[j] = lru[j - 1]
+                lru[0] = doc
+                lru_len += 1
+            else:
+                for j in range(prefix_cap - 1, 0, -1):
+                    lru[j] = lru[j - 1]
+                lru[0] = doc
+            total_cost += p_val + r_val
+
+    return total_cost, llm_calls, prefix_misses
+
+
 def evaluate_candidates_jit(
     win_docs: np.ndarray,
     win_keys: np.ndarray,

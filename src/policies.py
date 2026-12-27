@@ -13,6 +13,7 @@ from .models import (
     CostModel,
     PrefixCacheLRU,
     Request,
+    eval_cache_set_ring_jit,
     evaluate_candidates_python,
     evaluate_direct_ring_jit,
     evaluate_full_ring_jit,
@@ -418,6 +419,175 @@ class CounterfactualFullPolicy(BaseSemanticPolicy):
         return False
 
 
+
+
+class CoverCachePolicy(BaseSemanticPolicy):
+    """CoverCache baseline: maximizes unique semantic demand coverage across documents/clusters.
+
+    Assigns diminishing marginal utility to additional cached answers on the same document:
+    marginal_value(k) = freq_win(k) / (1 + other_cached_answers_in_doc(k)).
+    """
+
+    name = "covercache"
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        counts = self.window.key_counts
+        cand_freq = counts.get(req.key_id, 0)
+        if cand_freq <= 1:
+            return False
+
+        doc_counts = self.doc_distribution()
+        cand_doc_existing = doc_counts.get(req.document_id, 0)
+        cand_score = cand_freq / (1.0 + cand_doc_existing)
+
+        min_key = None
+        min_score = float("inf")
+        for k, d in self.cache.items():
+            # Marginal coverage contribution of keeping k given the remaining cached entries
+            others_in_doc = max(0, doc_counts.get(d, 1) - 1)
+            sc = counts.get(k, 0) / (1.0 + others_in_doc)
+            if sc < min_score:
+                min_score = sc
+                min_key = k
+
+        if min_key is not None and cand_score > min_score + 1e-9:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
+    """Version C (Proposed Complete Architecture): Coordinated Counterfactual Cache Optimizer.
+
+    Extends raw single-slot counterfactual replay (Version B) with three principled mechanisms:
+      1. Document-block counterfactual candidates to escape two-basin non-convexity on skewed workloads.
+      2. Variance-scaled hysteresis margin to suppress winner's-curse replay overfitting.
+      3. Split-window recency consistency check to preserve fast adaptation under non-stationary shifts.
+    Also supports asynchronous/periodic optimization via eval_interval >= 1.
+    """
+
+    name = "counterfactual_coordinated"
+
+    def __init__(
+        self,
+        semantic_cap: int,
+        prefix_cap: int,
+        window_size: int = 1024,
+        seed: int = 0,
+        margin_p_mult: float = 2.0,
+        enable_block_swaps: bool = True,
+        require_recent_nonharm: bool = True,
+        eval_interval: int = 1,
+    ) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self.margin_p_mult = margin_p_mult
+        self.enable_block_swaps = enable_block_swaps
+        self.require_recent_nonharm = require_recent_nonharm
+        self.eval_interval = max(1, eval_interval)
+        self._miss_counter = 0
+        self._doc_known_keys: dict[int, set[int]] = {}
+
+    def on_hit(self, req: Request) -> None:
+        if req.key_id >= 0:
+            self._doc_known_keys.setdefault(req.document_id, set()).add(req.key_id)
+        super().on_hit(req)
+
+    def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
+        if req.key_id >= 0:
+            self._doc_known_keys.setdefault(req.document_id, set()).add(req.key_id)
+        super().on_miss(req, prefix_hit, prefix_cache)
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        self._miss_counter += 1
+        if self.eval_interval > 1 and (self._miss_counter % self.eval_interval != 0):
+            return False
+
+        win_counts = self.window.key_counts
+        if req.key_id < 0 or win_counts.get(req.key_id, 0) <= 1:
+            has_stale = any(win_counts.get(k, 0) == 0 for k in self.cache)
+            if not has_stale:
+                return False
+
+        r_docs, r_keys, r_ps, r_rs, start_idx, size = self.window.ring_view()
+        cache_keys_list = list(self.cache.keys())
+        cache_arr = np.asarray(cache_keys_list, dtype=np.int32)
+
+        baseline_cost, _, _, full_costs = evaluate_full_ring_jit(
+            r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
+        )
+
+        # 1. Best single-slot counterfactual swap
+        best_single_idx = int(np.argmin(full_costs))
+        best_cost = float(full_costs[best_single_idx])
+        best_new_set: list[tuple[int, int]] | None = None
+        if best_cost < baseline_cost:
+            cand_pairs = [(k, d) for i, (k, d) in enumerate(self.cache.items()) if i != best_single_idx]
+            cand_pairs.append((req.key_id, req.document_id))
+            best_new_set = cand_pairs
+
+        # 2. Document-block counterfactual swap candidates
+        if self.enable_block_swaps and req.key_id >= 0:
+            d_in = req.document_id
+            in_known = [
+                k for k in self._doc_known_keys.get(d_in, set())
+                if k not in self.cache and win_counts.get(k, 0) >= 2
+            ]
+            in_known.sort(key=lambda k: win_counts.get(k, 0), reverse=True)
+            if req.key_id not in in_known:
+                in_known.insert(0, req.key_id)
+
+            if len(in_known) >= 2:
+                by_doc: dict[int, list[int]] = {}
+                for k, d in self.cache.items():
+                    if d != d_in:
+                        by_doc.setdefault(d, []).append(k)
+
+                for d_out, out_keys in by_doc.items():
+                    out_keys_sorted = sorted(out_keys, key=lambda k: win_counts.get(k, 0))
+                    swap_n = min(len(in_known), len(out_keys_sorted))
+                    if swap_n < 2:
+                        continue
+                    evict_set = set(out_keys_sorted[:swap_n])
+                    admit_list = in_known[:swap_n]
+                    cand_pairs = [(k, d) for k, d in self.cache.items() if k not in evict_set]
+                    for ak in admit_list:
+                        cand_pairs.append((ak, d_in))
+                    cand_arr = np.asarray([k for k, _ in cand_pairs], dtype=np.int32)
+                    blk_cost, _, _ = eval_cache_set_ring_jit(
+                        r_docs, r_keys, r_ps, r_rs, start_idx, size, cand_arr, self.prefix_cap
+                    )
+                    if blk_cost < best_cost:
+                        best_cost = float(blk_cost)
+                        best_new_set = cand_pairs
+
+        # 3. Variance-scaled hysteresis margin
+        scale = float(np.sqrt(max(size, 1) / 512.0))
+        threshold = self.margin_p_mult * req.prefix_cost * scale
+        if best_new_set is None or (baseline_cost - best_cost) <= threshold:
+            return False
+
+        # 4. Split-window recency consistency guard
+        if self.require_recent_nonharm and size >= 256:
+            half = size // 2
+            buf_len = r_docs.shape[0]
+            recent_start = (start_idx + (size - half)) % buf_len
+            cand_arr = np.asarray([k for k, _ in best_new_set], dtype=np.int32)
+            base_recent, _, _ = eval_cache_set_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, recent_start, half, cache_arr, self.prefix_cap
+            )
+            cand_recent, _, _ = eval_cache_set_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, recent_start, half, cand_arr, self.prefix_cap
+            )
+            if cand_recent > base_recent:
+                return False
+
+        self.cache.clear()
+        for k, d in best_new_set:
+            self.cache[k] = d
+        return True
+
+
 POLICY_REGISTRY: dict[str, type[BaseSemanticPolicy]] = {
     "prefix_only": PrefixOnlyPolicy,
     "lru": LRUPolicy,
@@ -427,7 +597,9 @@ POLICY_REGISTRY: dict[str, type[BaseSemanticPolicy]] = {
     "prefix_aware_baseline": PrefixAwareBaselinePolicy,
     "static_concentration": StaticConcentrationPolicy,
     "counterfactual_direct": CounterfactualDirectPolicy,
+    "covercache": CoverCachePolicy,
     "counterfactual_full": CounterfactualFullPolicy,
+    "counterfactual_coordinated": CoordinatedCounterfactualPolicy,
 }
 
 

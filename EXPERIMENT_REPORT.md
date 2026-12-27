@@ -1,70 +1,73 @@
-# Beyond Hit Rate: Experiments 1 & 2 Verification and Results
+# Beyond Hit Rate: Complete CPU Research Report (Phases 1, 2, 3 & 5)
 
-Workspace: `C:\Future Planning\semantic-cache-experiments`
+Repository: `AmmarNadeem120/semantic-cache-experiments`
 
-## 1. Reproducible Commands
+## 1. Phase 1: Verification of Section 6 Proof & Experiment 1
 
-```powershell
-# Verify mathematical proof + run Experiment 1 (100 trials + 5 sensitivity conditions)
-py -3 -X utf8 -m src.exp1
+### Section 6 Mathematical Counterexample
+- 13-request deterministic sequence, `semantic_cap=1, prefix_cap=1`.
+- **Cache X**: 2 semantic hits (`15.38%`), 11 LLM calls, 9 document prefix misses -> `C_X = 9P + 11R`.
+- **Cache Y**: 3 semantic hits (`23.08%`), 10 LLM calls, 10 document prefix misses -> `C_Y = 10P + 10R`.
+- Verified exact crossover: `C_X < C_Y` iff `P > R`.
 
-# Run full Experiment 2 (5 workloads x 9 policies x 30 seeds + P/R sweep + traces)
-py -3 -X utf8 -m src.exp2
+### Experiment 1 (100 trials, 4,000 requests, 8 docs x 4 recurring Qs, 20% unique)
+- Identical ~40.1% semantic hit rate across placements.
+- **Distributed**: `1,191.2 (+/- 29.2)` prefix misses.
+- **Random**: `1,110.8 (+/- 53.6)` (-6.75%).
+- **Concentrated**: `766.1 (+/- 31.7)` (**-35.69%**, matching preliminary 35.26%).
+- Sensitivity: `cap=2`: 14.15%; `cap=4`: 35.69%; `cap=8`: 0.00%; grouped: 0.00%; 50% unique: 8.39%.
 
-# Regenerate all figures into results/figures/
-py -3 -X utf8 -m src.visualize
+## 2. Phase 2: Theoretical Limits & Offline Optimal Benchmark
 
-# Run automated verification test suite
-py -3 -X utf8 -m pytest -v
-```
+### Che's Analytical LRU Approximation & Schur-Concavity Theorem
+- Solving `sum_d (1 - exp(-q_d(S) * T_c)) = C_p` predicts simulated prefix misses across all 24 `(prefix_cap in {2,4,6} x unique_prob in {0.10..0.50} x {Distributed, Concentrated})` conditions with **1.71% mean absolute relative error** (`results/phase2_che_validation.csv`).
+- Across the 5-step majorization ladder from Distributed (`HHI = 0.125`) to Concentrated (`HHI = 0.250`), both analytical prediction and 40-trial simulation decline monotonically from `~1,204` to `~777` prefix misses at identical 40% semantic hit rate (`results/phase2_majorization_ladder.csv`).
 
-## 2. Verification of Section 6 Proof and Experiment 1
+### Offline Static Near-Optimal Benchmark `S*` (30 seeds, 8,000 eval reqs, P=4, R=1)
+| Workload | Offline Static `S*` | `S*` Sem. Hit Rate | `S*` HHI | Version C (Ours, W=1024) | Gap vs `S*` |
+|---|---:|---:|---:|---:|---:|
+| Uniform | 10,670.6 | 40.5% | 0.250 | **11,143.1** | +4.4% |
+| Bursty | 8,925.1 | 42.9% | 0.250 | **9,510.4** | +6.6% |
+| Changing Pop. | 9,230.6 | 50.3% | 0.240 | **9,706.9** | +5.2% |
+| Predictable Seq. | 9,831.2 | 41.9% | 0.250 | **10,275.3** | +4.5% |
+| Shuffled Seq. | 8,844.0 | 54.3% | 0.250 | **9,240.7** | +4.5% |
 
-### Section 6 Mathematical Counterexample (13 requests, prefix_cap=1, semantic_cap=1)
-- **Cache X**: 2 semantic hits (15.38%), 11 LLM calls, 9 document prefix misses -> `C_X = 9P + 11R` (`47.0` at `P=4, R=1`)
-- **Cache Y**: 3 semantic hits (23.08%), 10 LLM calls, 10 document prefix misses -> `C_Y = 10P + 10R` (`50.0` at `P=4, R=1`)
-- Exact algebraic crossover confirmed: `C_X < C_Y` iff `P > R`.
+Notably, on `predictable_sequences`, the true offline static optimum `S*` selects a **41.9%** semantic hit rate (far below LFU's 54.2%) to eliminate 5-doc cyclic LRU thrashing.
 
-### Experiment 1 Main & Sensitivity (100 randomized trials, 4,000 requests, 8 docs x 4 recurring Qs)
-| Placement / Condition | Reported Preliminary | Verified Result |
-|---|---:|---:|
-| Distributed prefix misses (40% hit rate) | 1,200 | 1,191.2 (+/- 29.2) |
-| Random prefix misses / reduction | 1,115 (-7.1%) | 1,110.8 (-6.75%) |
-| Concentrated prefix misses / reduction | 777 (-35.26%) | 766.1 (-35.69%) |
-| Prefix capacity = 2 docs | 13.95% | 14.15% |
-| Prefix capacity = 4 docs | 35.26% | 35.69% |
-| Prefix capacity = 8 docs | 0% | 0.00% |
-| Requests grouped by document | 0% | 0.00% |
-| 50% nonrecurring questions | 8.34% | 8.39% |
+## 3. Phase 3: Coordinated Counterfactual Algorithm (Version C) & Matched-Window Ablation
 
-## 3. Experiment 2 Results (30 seeds, 10,000 reqs, 2,000 warm-up, 8,000 eval, P=4, R=1, window=512)
+Unregularized single-slot replay (Version B, `W=512, margin=0`) won strongly on `uniform` and `predictable_sequences` (and everywhere at `P/R = 16`), but suffered from in-sample permutation overfitting and two-basin non-convexity on skewed random-order workloads at `P/R = 4`.
 
-### Mean Total Compute Cost Across Workloads
+**Version C (`CoordinatedCounterfactualPolicy`)** resolves both issues with three general mechanisms:
+1. **Document-block counterfactual candidates** (atomic multi-slot document swaps alongside single-slot swaps, jumping cleanly across the two-basin ridge).
+2. **Variance-scaled hysteresis margin** (`margin = 2.0 * P * sqrt(W / 512)`).
+3. **Split-window recency consistency guard** (candidate must not worsen the most recent half of `W`).
+
+### Matched-Window (`W=1024`) 30-Seed Results (P=4, R=1)
 | Policy | Uniform | Bursty | Changing Pop. | Predictable Seq. | Shuffled Seq. |
 |---|---:|---:|---:|---:|---:|
-| Prefix Only | 24,016.8 | 19,028.1 | 20,110.4 | 38,720.0 | 20,721.9 |
-| Random | 17,871.6 | 13,993.6 | 14,690.5 | 23,915.3 | 15,149.2 |
-| LRU | 17,652.2 | 13,612.7 | 14,277.4 | 38,720.0 | 14,777.0 |
-| LFU (windowed) | 13,933.2 | 9,804.5 | 9,908.3 | 12,284.8 | 9,803.2 |
-| Cost-Aware | 13,933.2 | 9,804.5 | 9,908.3 | 12,284.8 | 9,803.2 |
-| Prefix-Aware Heuristic | 13,254.9 | 9,830.9 | 9,870.9 | 11,459.5 | 9,526.7 |
-| Static Concentration | 12,242.2 | **9,240.3** | **9,384.7** | 11,866.9 | **9,136.3** |
-| Version A: Direct Only | 12,617.3 | 9,726.2 | 9,881.7 | 11,086.0 | 9,502.9 |
-| Version B: Direct + Indirect | **11,978.3** | 10,005.4 | 10,099.9 | **10,803.1** | 9,891.9 |
+| CoverCache | 14,447.6 | 11,046.6 | 10,243.0 | 13,524.6 | 11,464.7 |
+| LFU | 13,867.7 | 9,839.3 | 9,804.2 | 11,977.6 | 9,636.4 |
+| Prefix-Aware Heuristic | 12,592.1 | 9,750.8 | 9,801.2 | 11,458.8 | 9,130.3 |
+| Static Concentration | 11,932.6 | **9,199.8** | **9,346.1** | 11,694.0 | **9,062.2** |
+| Version A: Direct Only | 11,947.0 | 9,511.9 | 9,742.2 | 10,983.3 | 9,085.1 |
+| Version B: Raw Counterfactual | 11,255.3 | 9,656.3 | 9,840.7 | 10,398.8 | 9,305.3 |
+| Version C (No Block Swaps) | 11,205.5 | 9,704.5 | 9,814.6 | 10,456.4 | 9,312.8 |
+| **Version C: Coordinated (Ours)** | **11,143.1** | 9,510.4 | 9,706.9 | **10,275.3** | 9,240.7 |
 
-### Critical Ablation: Version B (Direct + Indirect) vs Version A (Direct Only)
-- **Uniform**: **-5.06%** cost vs Version A (`p = 6.9e-16`, `d = 2.91`, 30/30 seeds), **-14.03%** vs LFU, **-2.16%** vs Static Concentration.
-- **Predictable Sequences**: **-2.55%** cost vs Version A (`p = 0.0016`, 20/30 seeds), **-12.06%** vs LFU, **-8.96%** vs Static Concentration -- while achieving **35.97%** semantic hit rate vs **54.18%** for LFU (**18.2 percentage points lower hit rate**, validating the central "Beyond Hit Rate" hypothesis).
-- **Bursty / Changing Popularity / Shuffled Sequences (at `P/R = 4`)**: Unregularized greedy 1-slot replay (`window=512, margin=0`) underperforms Version A by `2.2% - 4.1%` and Static Concentration by `7.6% - 8.3%`.
+Key statistical findings (`results/phase3_matched_window_stats.csv`):
+- **vs CoverCache**: Version C reduces compute cost by **5.2% to 24.0%** across all 5 workloads (`p <= 7.3e-12`), exposing how coverage-maximizing semantic caching inadvertently creates worst-case distributed prefix thrashing.
+- **vs LFU**: Version C significantly outperforms LFU on **all 5 workloads** (`-19.65%` uniform, `-14.21%` predictable, `-4.11%` shuffled, `-3.34%` bursty, `-0.99%` changing pop.; all `p <= 0.022`).
+- **vs Version A (Direct Only, matched W=1024)**: Version C wins decisively on `uniform` (`-6.73%`, 30/30, `p = 8.0e-17`) and `predictable_sequences` (`-6.45%`, 30/30, `p = 3.5e-11`), ties/edges on `bursty` and `changing_popularity` (eliminating Raw Version B's regressions), and narrows the gap on `shuffled_sequences` to `1.71%`.
+- **Block-swap ablation**: Adding document-block candidates significantly lowers cost over `Version C (No Block)` on 4 of 5 workloads (`p < 0.05`).
 
-### Why Unregularized Version B Loses at Low/Moderate `P/R` on Skewed Random-Order Workloads -- and When It Wins
-1. **In-sample replay overfitting (winner's curse)**: Evaluating 17 candidates over one noisy 512-request random permutation chases accidental prefix-hit collisions (`389-486` swaps vs `190-248` for Static Concentration). Increasing window & hysteresis (`window=1024, margin=8`) cuts swaps by ~8x and drops seed-2000 cost from `10,029 -> 9,282` on `shuffled_sequences` and `11,946 -> 11,099` on `uniform` (within 1.0% of the offline oracle).
-2. **Two-basin non-convexity**: Under skewed Zipf traffic, caching the top-4 hot docs and caching the bottom-4 cold docs are both strong local minima separated by a higher-cost mixed ridge; greedy 1-slot swaps during regime shifts can stall on the ridge.
-3. **Strong `P/R` crossover (long-document prefixes)**: As cold-prefix cost rises to `P/R = 16` (realistic long-context RAG / Qasper papers):
-   - **Changing Popularity**: Version B (`25,514`) beats **every** policy including Static Concentration (`26,960`, -5.4%), Version A (`28,446`, -10.3%), and LFU (`29,251`, -12.8%) -- with **23.3 percentage points lower semantic hit rate** (`33.2%` vs `56.5%`).
-   - **Predictable Sequences**: Version B (`26,737`) beats LFU by **-30.0%**, Static Concentration by **-27.8%**, and Version A by **-10.7%**.
-   - **Uniform**: Version B (`32,599`) beats LFU by **-21.0%**, Static Concentration by **-5.5%**, and Version A by **-5.3%**.
+## 4. Phase 5: Generalizability, Scale, Cost Ratio & Async Overhead
 
-### Optimizer CPU Overhead
-- Pure Python reference (`window=512, K=16, prefix_cap=4`): `4.00 ms / decision`
-- Numba-compiled zero-copy ring buffer kernel: `66.5 us / decision` (**60.2x speedup**, negligible relative to GPU LLM prefill/decode latency).
+- **`P/R` Crossover (`1x .. 16x`)**: At `P/R = 16` (long-document RAG/Qasper regime), counterfactual indirect optimization wins on **every swept workload**, including `changing_popularity` (`-12.8%` vs LFU, `-5.4%` vs Static Concentration, `-10.3%` vs Version A, with 23.3 pts lower semantic hit rate) and `predictable_sequences` (`-30.0%` vs LFU).
+- **Heterogeneous Qasper-like Costs (`P in 1.5..12.0, R in 0.6..2.0`)**: On `predictable_sequences`, Version C (`12,001`) beats Version A by **-17.2%**, Cost-Aware by **-22.3%**, Static Concentration by **-26.1%**, LFU by **-27.5%**, and CoverCache by **-36.8%**.
+- **Scale Sweep (`8 -> 16 -> 32` docs)**: Version C achieves the lowest cost per request at every scale (`1.39` at 8 docs, `1.41` at 16 docs, `1.85` at 32 docs), beating LFU by **10.2% to 19.7%** and CoverCache by **12.7% to 22.3%**.
+- **Asynchronous Periodic Execution (`T = 1..25` misses)**: Evaluating once every 25 misses cuts optimizer CPU overhead by **22x** (`1,486 ms -> 62.9 ms` per 10,000 requests, or **6.3 us amortized/request**) while slightly improving compute cost (`10,376 -> 10,213` on predictable sequences).
+
+## 5. Experiment 3 Readiness (Kaggle GPU)
+- Complete GPU pipeline in `src/exp3_qasper.py` (verified end-to-end with `--backend mock` and automated pytest).
+- Turnkey Kaggle notebook in `notebooks/kaggle_exp3_qasper.ipynb` targeting `Qwen/Qwen3-1.7B` + `allenai/qasper` + SentenceTransformers + NVML energy telemetry across Configurations A-I (5 seeds).

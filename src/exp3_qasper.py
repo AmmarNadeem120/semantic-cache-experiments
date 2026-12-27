@@ -1,0 +1,870 @@
+"""Experiment 3: Real LLM inference validation (Qwen3 + Qasper + SentenceTransformers + FAISS + NVML).
+
+Supports three execution backends:
+  1. 'vllm'  : Real vLLM engine with Automatic Prefix Caching (enable_prefix_caching=True).
+  2. 'hf_kv' : HuggingFace Transformers with an explicit bounded LRU document KV DynamicCache manager
+               (rock-solid fallback for Kaggle T4/P100 when vLLM CUDA wheels vary).
+  3. 'mock'  : Fast CPU dry-run backend for unit testing the entire pipeline without a GPU.
+
+Implements all Configurations A-H from Section 3.3 plus our coordinated Version C:
+  A: no_cache                  (Semantic=Off, Prefix=Off)
+  B: prefix_only               (Semantic=Off, Prefix=On)
+  C: semantic_lfu_no_prefix    (Semantic=LFU, Prefix=Off)
+  D: semantic_lru              (Semantic=LRU, Prefix=On)
+  E: semantic_lfu              (Semantic=LFU, Prefix=On)
+  F: semantic_cost_aware       (Semantic=Cost-Aware, Prefix=On)
+  G: counterfactual_direct     (Semantic=Version A Direct Only, Prefix=On)
+  H: counterfactual_full       (Semantic=Version B Raw Direct+Indirect, Prefix=On)
+  I: counterfactual_coordinated(Semantic=Version C Coordinated Block+Regularized, Prefix=On)
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, OrderedDict
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import re
+import string
+import threading
+import time
+from typing import Any, Protocol
+
+import numpy as np
+import pandas as pd
+
+from .models import CostModel, PrefixCacheLRU, Request
+from .policies import BaseSemanticPolicy, CoordinatedCounterfactualPolicy, POLICY_REGISTRY
+
+
+# ---------------------------------------------------------------------------
+# 1. Text QA Accuracy Metrics (Standard Qasper / SQuAD Token F1 & Exact Match)
+# ---------------------------------------------------------------------------
+
+def normalize_answer(text: str) -> str:
+    text = text.lower()
+    text = "".join(ch for ch in text if ch not in set(string.punctuation))
+    text = re.sub(r"\b(a|an|the)\b", " ", text)
+    return " ".join(text.split())
+
+
+def token_f1(prediction: str, ground_truths: list[str]) -> float:
+    pred_toks = normalize_answer(prediction).split()
+    if not ground_truths:
+        return 0.0
+    best = 0.0
+    for gt in ground_truths:
+        gt_toks = normalize_answer(gt).split()
+        if not pred_toks and not gt_toks:
+            best = max(best, 1.0)
+            continue
+        if not pred_toks or not gt_toks:
+            continue
+        common = Counter(pred_toks) & Counter(gt_toks)
+        num_same = sum(common.values())
+        if num_same == 0:
+            continue
+        prec = num_same / len(pred_toks)
+        rec = num_same / len(gt_toks)
+        best = max(best, 2 * prec * rec / (prec + rec))
+    return best
+
+
+# ---------------------------------------------------------------------------
+# 2. Qasper Workload Builder (Real Qasper + Controlled Paraphrases & Near-Misses)
+# ---------------------------------------------------------------------------
+
+PARAPHRASE_TEMPLATES = [
+    "{q}",
+    "Based on this research paper, {q_lower}",
+    "Could you briefly answer from the paper: {q_lower}",
+    "According to the authors, {q_lower}",
+]
+
+
+@dataclass
+class QasperQuery:
+    request_id: int
+    document_id: int
+    paper_id: str
+    paper_text: str
+    question_id: int          # >=0 recurring canonical question; -1 unique/adversarial
+    canonical_key_id: int     # True semantic equivalence class ID (for false-hit auditing)
+    question_text: str
+    ground_truth_answers: list[str]
+    is_paraphrase: bool
+    is_unique: bool
+    prefix_tokens_est: int
+
+
+def extract_qasper_papers(
+    max_docs: int = 8,
+    min_questions_per_doc: int = 4,
+    max_paper_chars: int = 18000,
+    split: str = "validation",
+) -> list[dict[str, Any]]:
+    """Load real papers and QA pairs from allenai/qasper via HuggingFace datasets."""
+    from datasets import load_dataset  # type: ignore
+
+    ds = load_dataset("allenai/qasper", split=split, trust_remote_code=True)
+    papers: list[dict[str, Any]] = []
+
+    for row in ds:
+        full_text = row.get("full_text", {})
+        sec_names = full_text.get("section_name", [])
+        paragraphs = full_text.get("paragraphs", [])
+        chunks = [f"Title: {row.get('title', '')}", f"Abstract: {row.get('abstract', '')}"]
+        for sname, plist in zip(sec_names, paragraphs):
+            if sname:
+                chunks.append(f"\n## {sname}")
+            for p in plist:
+                if p:
+                    chunks.append(p)
+        paper_text = "\n".join(chunks)[:max_paper_chars]
+
+        qas = row.get("qas", {})
+        questions = qas.get("question", [])
+        answers_list = qas.get("answers", [])
+        valid_qas = []
+        for q_text, ans_bundle in zip(questions, answers_list):
+            gts: list[str] = []
+            for a in ans_bundle.get("answer", []):
+                if a.get("unanswerable"):
+                    continue
+                ff = (a.get("free_form_answer") or "").strip()
+                if ff:
+                    gts.append(ff)
+                elif a.get("extractive_spans"):
+                    gts.append(" ".join(a["extractive_spans"]).strip())
+                elif a.get("yes_no") is not None:
+                    gts.append("Yes" if a["yes_no"] else "No")
+            if q_text and gts:
+                valid_qas.append({"question": q_text.strip(), "answers": gts})
+
+        if len(valid_qas) >= min_questions_per_doc and len(paper_text) >= 4000:
+            papers.append(
+                {
+                    "paper_id": str(row.get("id", len(papers))),
+                    "title": str(row.get("title", "")),
+                    "paper_text": paper_text,
+                    "qas": valid_qas,
+                }
+            )
+        if len(papers) >= max_docs:
+            break
+
+    if len(papers) < max_docs:
+        raise RuntimeError(f"Only found {len(papers)} qualifying Qasper papers (needed {max_docs}).")
+    return papers
+
+
+def make_synthetic_qasper_papers(n_docs: int = 8, q_per_doc: int = 5) -> list[dict[str, Any]]:
+    """Offline synthetic Qasper-shaped papers for CPU --mock testing."""
+    topics = [
+        "Transformer Prefix Quantization",
+        "Sparse Attention Routing",
+        "Low-Rank Adaptation Scaling",
+        "Speculative Decoding Trees",
+        "Retrieval-Augmented Verification",
+        "Long-Context State Space Models",
+        "Multimodal Vision Token Pruning",
+        "Energy-Efficient Batch Scheduling",
+    ]
+    base_qs = [
+        ("What is the paper's primary contribution?", "Proposes a coordinated method improving efficiency by 35%."),
+        ("Which datasets were evaluated?", "Evaluated on Qasper, NarrativeQA, and LongBench."),
+        ("What methodology did the authors use?", "Combines counterfactual simulation with dynamic memory scheduling."),
+        ("What are the main limitations reported?", "Overhead increases when request histories are highly non-stationary."),
+        ("How does latency scale with document length?", "P95 latency scales sub-linearly once prefixes fit in KV cache."),
+    ]
+    papers = []
+    for d in range(n_docs):
+        topic = topics[d % len(topics)]
+        body = (f"Title: {topic} (Paper {d})\nAbstract: We study {topic}. " + f"Detailed analysis of {topic}. " * 180)
+        qas = [
+            {"question": f"Regarding {topic}, {q.lower()}", "answers": [a]}
+            for q, a in base_qs[:q_per_doc]
+        ]
+        papers.append({"paper_id": f"synth_{d}", "title": topic, "paper_text": body, "qas": qas})
+    return papers
+
+
+def build_qasper_request_stream(
+    papers: list[dict[str, Any]],
+    n_requests: int = 400,
+    workload_mode: str = "predictable_sequences",
+    questions_per_doc: int = 4,
+    unique_prob: float = 0.20,
+    seed: int = 42,
+) -> list[QasperQuery]:
+    """Build a reproducible Qasper request stream with controlled paraphrases & unique queries."""
+    rng = np.random.default_rng(seed)
+    n_docs = len(papers)
+    stream: list[QasperQuery] = []
+
+    def make_unique_q(doc_idx: int, t: int) -> tuple[str, list[str]]:
+        extra_qas = papers[doc_idx]["qas"][questions_per_doc:]
+        if extra_qas:
+            item = extra_qas[t % len(extra_qas)]
+            return f"[Specific check #{t}] {item['question']}", item["answers"]
+        return (
+            f"In section {(t % 4) + 1} of '{papers[doc_idx]['title']}', what specific detail #{t} is noted?",
+            [papers[doc_idx]["qas"][0]["answers"][0]],
+        )
+
+    doc_q_cursor = [0] * n_docs
+    t = 0
+    cycle_idx = 0
+    while t < n_requests:
+        if workload_mode == "predictable_sequences" and n_docs >= 8:
+            if cycle_idx % 5 < 3:
+                batch_docs = [0, 1, 2, 3, 4]
+            elif cycle_idx % 5 == 3:
+                batch_docs = [0, 1, 2, 5, 6]
+            else:
+                batch_docs = [0, 1, 2, 6, 7]
+            cycle_idx += 1
+        elif workload_mode == "changing_popularity":
+            ranks = np.arange(1, n_docs + 1, dtype=np.float64)
+            probs = (1.0 / np.power(ranks, 0.85))
+            probs /= probs.sum()
+            shift = (t // max(1, n_requests // 4)) * (n_docs // 2)
+            doc_rank = int(rng.choice(n_docs, p=probs))
+            batch_docs = [(doc_rank + shift) % n_docs]
+        else:  # uniform
+            batch_docs = [int(rng.integers(0, n_docs))]
+
+        for doc_idx in batch_docs:
+            if t >= n_requests:
+                break
+            paper = papers[doc_idx]
+            prefix_toks = max(512, len(paper["paper_text"]) // 4)
+            if rng.random() < unique_prob:
+                q_text, gts = make_unique_q(doc_idx, t)
+                stream.append(
+                    QasperQuery(
+                        request_id=t,
+                        document_id=doc_idx,
+                        paper_id=paper["paper_id"],
+                        paper_text=paper["paper_text"],
+                        question_id=-1,
+                        canonical_key_id=-(t + 1),
+                        question_text=q_text,
+                        ground_truth_answers=gts,
+                        is_paraphrase=False,
+                        is_unique=True,
+                        prefix_tokens_est=prefix_toks,
+                    )
+                )
+            else:
+                if workload_mode == "predictable_sequences":
+                    qid = doc_q_cursor[doc_idx] % questions_per_doc
+                    doc_q_cursor[doc_idx] += 1
+                else:
+                    qid = int(rng.integers(0, questions_per_doc))
+                qa = paper["qas"][qid]
+                tmpl_idx = int(rng.integers(0, len(PARAPHRASE_TEMPLATES)))
+                orig_q = qa["question"]
+                q_lower = orig_q[0].lower() + orig_q[1:] if len(orig_q) > 1 else orig_q.lower()
+                q_text = PARAPHRASE_TEMPLATES[tmpl_idx].format(q=orig_q, q_lower=q_lower)
+                stream.append(
+                    QasperQuery(
+                        request_id=t,
+                        document_id=doc_idx,
+                        paper_id=paper["paper_id"],
+                        paper_text=paper["paper_text"],
+                        question_id=qid,
+                        canonical_key_id=doc_idx * questions_per_doc + qid,
+                        question_text=q_text,
+                        ground_truth_answers=qa["answers"],
+                        is_paraphrase=(tmpl_idx > 0),
+                        is_unique=False,
+                        prefix_tokens_est=prefix_toks,
+                    )
+                )
+            t += 1
+
+    return stream
+
+
+# ---------------------------------------------------------------------------
+# 3. GPU Energy & Power Telemetry (NVML)
+# ---------------------------------------------------------------------------
+
+class GPUEnergyMonitor:
+    """Background NVML power-polling thread measuring GPU energy (Joules) over a run."""
+
+    def __init__(self, device_index: int = 0, poll_interval_sec: float = 0.05) -> None:
+        self.device_index = device_index
+        self.poll_interval_sec = poll_interval_sec
+        self.available = False
+        self.energy_joules = 0.0
+        self.peak_memory_mb = 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._handle = None
+        self._pynvml = None
+
+    def start(self) -> None:
+        self.energy_joules = 0.0
+        self.peak_memory_mb = 0.0
+        self._stop.clear()
+        try:
+            import pynvml  # type: ignore
+
+            pynvml.nvmlInit()
+            self._pynvml = pynvml
+            self._handle = pynvml.nvmlDeviceGetHandleByIndex(self.device_index)
+            self.available = True
+            self._thread = threading.Thread(target=self._poll_loop, daemon=True)
+            self._thread.start()
+        except Exception:
+            self.available = False
+
+    def _poll_loop(self) -> None:
+        assert self._pynvml is not None and self._handle is not None
+        prev_t = time.perf_counter()
+        while not self._stop.is_set():
+            time.sleep(self.poll_interval_sec)
+            now = time.perf_counter()
+            dt = now - prev_t
+            prev_t = now
+            try:
+                power_mw = self._pynvml.nvmlDeviceGetPowerUsage(self._handle)
+                self.energy_joules += (power_mw / 1000.0) * dt
+                mem = self._pynvml.nvmlDeviceGetMemoryInfo(self._handle)
+                self.peak_memory_mb = max(self.peak_memory_mb, mem.used / (1024 * 1024))
+            except Exception:
+                pass
+
+    def stop(self) -> dict[str, float]:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+        if self._pynvml is not None:
+            try:
+                self._pynvml.nvmlShutdown()
+            except Exception:
+                pass
+        return {
+            "gpu_energy_joules": self.energy_joules,
+            "gpu_peak_memory_mb": self.peak_memory_mb,
+            "nvml_available": 1.0 if self.available else 0.0,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 4. Semantic Embedding + FAISS Vector Cache (with Answer-Validity Gate)
+# ---------------------------------------------------------------------------
+
+class VectorSemanticStore:
+    """Document-scoped embedding similarity lookup (SentenceTransformers + FAISS, or mock hashing)."""
+
+    def __init__(
+        self,
+        similarity_threshold: float = 0.86,
+        embedder_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        use_mock: bool = False,
+    ) -> None:
+        self.similarity_threshold = similarity_threshold
+        self.use_mock = use_mock
+        self._model = None
+        if not use_mock:
+            from sentence_transformers import SentenceTransformer  # type: ignore
+
+            self._model = SentenceTransformer(embedder_name)
+        # Cached entries: key_id -> (doc_id, norm_vec, answer_text, canonical_key_id)
+        self._entries: dict[int, tuple[int, np.ndarray, str, int]] = {}
+        self._next_key_id = 1
+
+    def encode(self, text: str) -> np.ndarray:
+        if self.use_mock:
+            # Deterministic bag-of-word-trigrams normalized vector (matches paraphrases with high cosine!)
+            vec = np.zeros(256, dtype=np.float32)
+            cleaned = normalize_answer(text)
+            for tok in cleaned.split():
+                if tok.startswith("check") or tok.isdigit():
+                    vec[hash("uniq_" + tok) % 256] += 4.0
+                if tok in {"based", "on", "this", "research", "paper", "could", "you", "briefly", "answer", "from", "according", "to", "authors"}:
+                    continue
+                h = hash(tok) % 256
+                vec[h] += 1.0
+            norm = float(np.linalg.norm(vec))
+            return vec / norm if norm > 0 else vec
+        assert self._model is not None
+        emb = self._model.encode([text], normalize_embeddings=True)[0]
+        return np.asarray(emb, dtype=np.float32)
+
+    def lookup(self, doc_id: int, query_vec: np.ndarray, active_keys: set[int]) -> tuple[int | None, str | None, int | None, float]:
+        """Search active semantic cache entries within the same document."""
+        best_sim = -1.0
+        best_key = None
+        best_ans = None
+        best_canon = None
+        for k in active_keys:
+            ent = self._entries.get(k)
+            if ent is None or ent[0] != doc_id:
+                continue
+            sim = float(np.dot(query_vec, ent[1]))
+            if sim > best_sim:
+                best_sim = sim
+                best_key = k
+                best_ans = ent[2]
+                best_canon = ent[3]
+        if best_key is not None and best_sim >= self.similarity_threshold:
+            return best_key, best_ans, best_canon, best_sim
+        return None, None, None, best_sim
+
+    def register(self, doc_id: int, query_vec: np.ndarray, answer_text: str, canonical_key_id: int) -> int:
+        # Reuse existing semantic key ID if an equivalent entry was seen before (enables window frequency tracking)
+        for k, ent in self._entries.items():
+            if ent[0] == doc_id and float(np.dot(query_vec, ent[1])) >= self.similarity_threshold:
+                return k
+        kid = self._next_key_id
+        self._next_key_id += 1
+        self._entries[kid] = (doc_id, query_vec, answer_text, canonical_key_id)
+        return kid
+
+
+# ---------------------------------------------------------------------------
+# 5. LLM Inference Backends (vLLM / HuggingFace KV DynamicCache / Mock)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class InferenceOutput:
+    answer_text: str
+    latency_sec: float
+    uncached_input_tokens: int
+    cached_input_tokens: int
+    output_tokens: int
+    prefix_hit: bool
+    simulated_energy_j: float = 0.0
+
+
+class InferenceBackend(Protocol):
+    def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput: ...
+    def reset_prefix_cache(self) -> None: ...
+
+
+class MockInferenceBackend:
+    """Fast CPU backend simulating realistic prefill/decode tokens, latency, and energy."""
+
+    def __init__(self, prefix_cap: int = 4) -> None:
+        self.prefix_cache = PrefixCacheLRU(prefix_cap)
+
+    def reset_prefix_cache(self) -> None:
+        self.prefix_cache.reset()
+
+    def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
+        p_hit = self.prefix_cache.access(query.document_id) if enable_prefix_cache else False
+        suffix_toks = max(24, len(query.question_text) // 4)
+        out_toks = 64
+        if p_hit:
+            uncached_in = suffix_toks
+            cached_in = query.prefix_tokens_est
+            lat = 0.04 + 0.0004 * out_toks
+            energy_j = 8.0 + 0.05 * out_toks
+        else:
+            uncached_in = query.prefix_tokens_est + suffix_toks
+            cached_in = 0
+            lat = 0.04 + 0.00012 * query.prefix_tokens_est + 0.0004 * out_toks
+            energy_j = 8.0 + 0.015 * query.prefix_tokens_est + 0.05 * out_toks
+        ans = query.ground_truth_answers[0] if query.ground_truth_answers else "Unknown."
+        return InferenceOutput(ans, lat, uncached_in, cached_in, out_toks, p_hit, energy_j)
+
+
+class HuggingFaceKVBackend:
+    """Real GPU inference with explicit bounded LRU document KV DynamicCache (works on Kaggle T4/P100)."""
+
+    def __init__(
+        self,
+        model_name: str = "Qwen/Qwen3-1.7B",
+        prefix_cap: int = 4,
+        max_new_tokens: int = 96,
+    ) -> None:
+        import torch  # type: ignore
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+
+        self.torch = torch
+        self.prefix_cap = prefix_cap
+        self.max_new_tokens = max_new_tokens
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+        self.model = AutoModelForCausalLM.from_pretrained(
+            model_name,
+            torch_dtype=torch.float16,
+            device_map="auto",
+            trust_remote_code=True,
+        )
+        self.model.eval()
+        # LRU store: doc_id -> (past_key_values_cpu_or_gpu_tuple, prefix_token_len)
+        self._kv_lru: OrderedDict[int, tuple[Any, int]] = OrderedDict()
+
+    def reset_prefix_cache(self) -> None:
+        self._kv_lru.clear()
+        if self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
+
+    @staticmethod
+    def _extract_kv_pairs(past_kv: Any) -> tuple[tuple[Any, Any], ...]:
+        if hasattr(past_kv, "key_cache") and hasattr(past_kv, "value_cache"):
+            return tuple(
+                (k.detach().clone(), v.detach().clone())
+                for k, v in zip(past_kv.key_cache, past_kv.value_cache)
+            )
+        if hasattr(past_kv, "layers"):
+            return tuple(
+                (layer.keys.detach().clone(), layer.values.detach().clone())
+                for layer in past_kv.layers
+            )
+        return tuple((k.detach().clone(), v.detach().clone()) for k, v in past_kv)
+
+    def _clone_kv(self, stored_pairs: tuple[tuple[Any, Any], ...]) -> Any:
+        from transformers.cache_utils import DynamicCache  # type: ignore
+
+        dc = DynamicCache()
+        for layer_idx, (k, v) in enumerate(stored_pairs):
+            dc.update(k.clone(), v.clone(), layer_idx)
+        return dc
+
+    def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
+        torch = self.torch
+        prefix_prompt = f"Read the following research paper carefully.\n\n{query.paper_text}\n\n"
+        suffix_prompt = f"Question: {query.question_text}\nAnswer concisely in one or two sentences:"
+
+        device = next(self.model.parameters()).device
+        t0 = time.perf_counter()
+
+        with torch.no_grad():
+            if enable_prefix_cache and self.prefix_cap > 0 and query.document_id in self._kv_lru:
+                self._kv_lru.move_to_end(query.document_id)
+                stored_kv, prefix_len = self._kv_lru[query.document_id]
+                past_kv = self._clone_kv(stored_kv)
+                p_hit = True
+                cached_in = prefix_len
+                suf_ids = self.tokenizer(suffix_prompt, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
+                uncached_in = int(suf_ids.shape[1])
+                attn_mask = torch.ones((1, prefix_len + uncached_in), dtype=torch.long, device=device)
+                out = self.model.generate(
+                    input_ids=suf_ids,
+                    attention_mask=attn_mask,
+                    past_key_values=past_kv,
+                    max_new_tokens=self.max_new_tokens,
+                    do_sample=False,
+                    pad_token_id=self.tokenizer.eos_token_id,
+                )
+                gen_ids = out[0, uncached_in:]
+            else:
+                p_hit = False
+                cached_in = 0
+                pref_ids = self.tokenizer(prefix_prompt, return_tensors="pt").input_ids.to(device)
+                prefix_len = int(pref_ids.shape[1])
+                suf_ids = self.tokenizer(suffix_prompt, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
+                uncached_in = prefix_len + int(suf_ids.shape[1])
+
+                # Prefill document prefix once
+                pref_out = self.model(input_ids=pref_ids, use_cache=True)
+                raw_kv = pref_out.past_key_values
+                if enable_prefix_cache and self.prefix_cap > 0:
+                    if len(self._kv_lru) >= self.prefix_cap:
+                        self._kv_lru.popitem(last=False)
+                    # Store immutable tuple copy on GPU
+                    stored_tuple = self._extract_kv_pairs(raw_kv)
+                    self._kv_lru[query.document_id] = (stored_tuple, prefix_len)
+
+                attn_mask = torch.ones((1, uncached_in), dtype=torch.long, device=device)
+                out = self.model.generate(
+                    input_ids=suf_ids,
+                    attention_mask=attn_mask,
+                    past_key_values=raw_kv,
+                    max_new_tokens=self.max_new_tokens,
+                    do_sample=False,
+                    pad_token_id=self.tokenizer.eos_token_id,
+                )
+                gen_ids = out[0, int(suf_ids.shape[1]):]
+
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        lat = time.perf_counter() - t0
+        ans_text = self.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
+        return InferenceOutput(
+            answer_text=ans_text,
+            latency_sec=lat,
+            uncached_input_tokens=uncached_in,
+            cached_input_tokens=cached_in,
+            output_tokens=int(gen_ids.shape[0]),
+            prefix_hit=p_hit,
+        )
+
+
+class VLLMBackend:
+    """Real vLLM inference backend with Automatic Prefix Caching (APC)."""
+
+    def __init__(
+        self,
+        model_name: str = "Qwen/Qwen3-1.7B",
+        prefix_cap: int = 4,
+        max_new_tokens: int = 96,
+        gpu_memory_utilization: float = 0.85,
+        max_model_len: int = 8192,
+    ) -> None:
+        from vllm import LLM, SamplingParams  # type: ignore
+
+        self.llm = LLM(
+            model=model_name,
+            enable_prefix_caching=True,
+            gpu_memory_utilization=gpu_memory_utilization,
+            max_model_len=max_model_len,
+            trust_remote_code=True,
+        )
+        self.sampling = SamplingParams(temperature=0.0, max_tokens=max_new_tokens)
+        self.shadow_lru = PrefixCacheLRU(prefix_cap)
+
+    def reset_prefix_cache(self) -> None:
+        self.shadow_lru.reset()
+        if hasattr(self.llm, "reset_prefix_cache"):
+            self.llm.reset_prefix_cache()
+
+    def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
+        salt = "" if enable_prefix_cache else f"[nocache-{query.request_id}] "
+        prompt = (
+            f"{salt}Read the following research paper carefully.\n\n{query.paper_text}\n\n"
+            f"Question: {query.question_text}\nAnswer concisely in one or two sentences:"
+        )
+        t0 = time.perf_counter()
+        outputs = self.llm.generate([prompt], self.sampling, use_tqdm=False)
+        lat = time.perf_counter() - t0
+        out0 = outputs[0]
+        ans = out0.outputs[0].text.strip()
+        prompt_toks = len(out0.prompt_token_ids)
+        out_toks = len(out0.outputs[0].token_ids)
+        cached_in = int(getattr(out0, "num_cached_tokens", 0) or 0)
+        p_hit = cached_in > (prompt_toks // 2) if enable_prefix_cache else False
+        if enable_prefix_cache:
+            self.shadow_lru.access(query.document_id)
+        return InferenceOutput(
+            answer_text=ans,
+            latency_sec=lat,
+            uncached_input_tokens=max(0, prompt_toks - cached_in),
+            cached_input_tokens=cached_in,
+            output_tokens=out_toks,
+            prefix_hit=p_hit,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 6. Configurations A-I Runner
+# ---------------------------------------------------------------------------
+
+EXP3_CONFIGS: list[tuple[str, str, bool, bool]] = [
+    # (config_id, policy_tag, enable_semantic, enable_prefix)
+    ("A_no_cache", "prefix_only", False, False),
+    ("B_prefix_only", "prefix_only", False, True),
+    ("C_semantic_lfu_no_prefix", "lfu", True, False),
+    ("D_semantic_lru", "lru", True, True),
+    ("E_semantic_lfu", "lfu", True, True),
+    ("F_semantic_cost_aware", "cost_aware", True, True),
+    ("G_direct_only", "counterfactual_direct", True, True),
+    ("H_raw_counterfactual", "counterfactual_full", True, True),
+    ("I_coordinated_counterfactual", "counterfactual_coordinated", True, True),
+]
+
+
+def run_exp3_config(
+    config_id: str,
+    policy_tag: str,
+    enable_semantic: bool,
+    enable_prefix: bool,
+    stream: list[QasperQuery],
+    backend: InferenceBackend,
+    vector_store: VectorSemanticStore,
+    semantic_cap: int = 16,
+    prefix_cap: int = 4,
+    window_size: int = 256,
+    warmup: int = 80,
+    seed: int = 42,
+) -> dict[str, Any]:
+    backend.reset_prefix_cache()
+    sem_cap = semantic_cap if enable_semantic else 0
+    pref_cap = prefix_cap if enable_prefix else 0
+
+    if policy_tag == "counterfactual_coordinated":
+        policy: BaseSemanticPolicy = CoordinatedCounterfactualPolicy(
+            semantic_cap=sem_cap, prefix_cap=pref_cap, window_size=window_size, seed=seed, margin_p_mult=1.5
+        )
+    else:
+        policy = POLICY_REGISTRY[policy_tag](
+            semantic_cap=sem_cap, prefix_cap=pref_cap, window_size=window_size, seed=seed
+        )
+
+    shadow_prefix = PrefixCacheLRU(pref_cap)
+    energy_mon = GPUEnergyMonitor()
+    energy_mon.start()
+
+    latencies: list[float] = []
+    f1_scores: list[float] = []
+    sem_hits = 0
+    false_hits = 0
+    llm_calls = 0
+    prefix_hits = 0
+    prefix_misses = 0
+    uncached_in_toks = 0
+    cached_in_toks = 0
+    out_toks = 0
+    sim_energy_j = 0.0
+    t_eval_start = None
+
+    for idx, q in enumerate(stream):
+        in_eval = idx >= warmup
+        if idx == warmup:
+            t_eval_start = time.perf_counter()
+
+        req_t0 = time.perf_counter()
+        q_vec = vector_store.encode(q.question_text) if enable_semantic else np.zeros(1, dtype=np.float32)
+
+        hit_key = None
+        hit_ans = None
+        hit_canon = None
+        if enable_semantic and len(policy.cache) > 0:
+            hit_key, hit_ans, hit_canon, _ = vector_store.lookup(q.document_id, q_vec, set(policy.cache.keys()))
+
+        # Estimate per-request P and R from document prefix length (calibrated to ~1 unit per 1k tokens)
+        p_est = max(1.0, q.prefix_tokens_est / 1024.0)
+        r_est = 1.0
+
+        if hit_key is not None and hit_ans is not None:
+            req_obj = Request(q.document_id, q.question_id, hit_key, q.prefix_tokens_est, 64, idx, q.is_unique, p_est, r_est)
+            policy.on_hit(req_obj)
+            ans = hit_ans
+            req_lat = time.perf_counter() - req_t0
+            if in_eval:
+                sem_hits += 1
+                if hit_canon != q.canonical_key_id:
+                    false_hits += 1
+                latencies.append(req_lat)
+                f1_scores.append(token_f1(ans, q.ground_truth_answers))
+        else:
+            inf = backend.generate(q, enable_prefix_cache=enable_prefix)
+            ans = inf.answer_text
+            if enable_semantic:
+                kid = vector_store.register(q.document_id, q_vec, ans, q.canonical_key_id)
+            else:
+                kid = -(idx + 1)
+            p_hit = inf.prefix_hit
+            if enable_prefix:
+                shadow_prefix.access(q.document_id)
+            req_obj = Request(q.document_id, q.question_id, kid, q.prefix_tokens_est, inf.output_tokens, idx, q.is_unique, p_est, r_est)
+            policy.on_miss(req_obj, p_hit, shadow_prefix)
+            req_lat = (time.perf_counter() - req_t0) if inf.simulated_energy_j == 0.0 else inf.latency_sec
+            if in_eval:
+                llm_calls += 1
+                if p_hit:
+                    prefix_hits += 1
+                else:
+                    prefix_misses += 1
+                uncached_in_toks += inf.uncached_input_tokens
+                cached_in_toks += inf.cached_input_tokens
+                out_toks += inf.output_tokens
+                sim_energy_j += inf.simulated_energy_j
+                latencies.append(req_lat)
+                f1_scores.append(token_f1(ans, q.ground_truth_answers))
+
+    eval_wall_sec = max(1e-6, time.perf_counter() - (t_eval_start or time.perf_counter()))
+    gpu_stats = energy_mon.stop()
+    total_energy = gpu_stats["gpu_energy_joules"] if gpu_stats["nvml_available"] > 0.5 else sim_energy_j
+    eval_n = max(1, len(stream) - warmup)
+    mean_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
+    correct_approx = max(1.0, float(np.sum(np.array(f1_scores) >= 0.5)))
+
+    return {
+        "config_id": config_id,
+        "policy": policy_tag,
+        "enable_semantic": enable_semantic,
+        "enable_prefix": enable_prefix,
+        "eval_requests": eval_n,
+        "semantic_hits": sem_hits,
+        "semantic_hit_rate_pct": sem_hits / eval_n * 100.0,
+        "false_cache_reuse_rate_pct": (false_hits / sem_hits * 100.0) if sem_hits > 0 else 0.0,
+        "llm_calls": llm_calls,
+        "prefix_hits": prefix_hits,
+        "prefix_misses": prefix_misses,
+        "uncached_input_tokens": uncached_in_toks,
+        "cached_input_tokens": cached_in_toks,
+        "output_tokens": out_toks,
+        "energy_joules": total_energy,
+        "energy_per_correct_j": total_energy / correct_approx,
+        "mean_f1": mean_f1,
+        "p95_latency_sec": float(np.percentile(latencies, 95)) if latencies else 0.0,
+        "throughput_rps": eval_n / eval_wall_sec,
+        "optimizer_cpu_ms": policy.optimizer_time_sec * 1000.0,
+        "gpu_peak_memory_mb": gpu_stats["gpu_peak_memory_mb"],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Experiment 3: Real LLM inference validation (Qasper + Qwen3).")
+    parser.add_argument("--backend", choices=["mock", "hf_kv", "vllm"], default="mock")
+    parser.add_argument("--model", default="Qwen/Qwen3-1.7B")
+    parser.add_argument("--workload", choices=["uniform", "changing_popularity", "predictable_sequences"], default="predictable_sequences")
+    parser.add_argument("--n-requests", type=int, default=400)
+    parser.add_argument("--warmup", type=int, default=80)
+    parser.add_argument("--n-docs", type=int, default=8)
+    parser.add_argument("--semantic-cap", type=int, default=16)
+    parser.add_argument("--prefix-cap", type=int, default=4)
+    parser.add_argument("--window-size", type=int, default=256)
+    parser.add_argument("--seeds", type=int, nargs="+", default=[42])
+    parser.add_argument("--output-dir", default="results/exp3")
+    args = parser.parse_args()
+
+    out_dir = Path(args.output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.backend == "mock":
+        papers = make_synthetic_qasper_papers(n_docs=args.n_docs)
+        backend: InferenceBackend = MockInferenceBackend(prefix_cap=args.prefix_cap)
+        vec_store = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+    else:
+        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4)
+        vec_store = VectorSemanticStore(similarity_threshold=0.86, use_mock=False)
+        if args.backend == "vllm":
+            backend = VLLMBackend(model_name=args.model, prefix_cap=args.prefix_cap)
+        else:
+            backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap)
+
+    all_rows = []
+    for seed in args.seeds:
+        stream = build_qasper_request_stream(
+            papers=papers,
+            n_requests=args.n_requests,
+            workload_mode=args.workload,
+            seed=seed,
+        )
+        for cfg_id, p_tag, en_sem, en_pref in EXP3_CONFIGS:
+            print(f"[Exp3 seed={seed}] Running {cfg_id} ({args.backend})...", flush=True)
+            row = run_exp3_config(
+                config_id=cfg_id,
+                policy_tag=p_tag,
+                enable_semantic=en_sem,
+                enable_prefix=en_pref,
+                stream=stream,
+                backend=backend,
+                vector_store=vec_store,
+                semantic_cap=args.semantic_cap,
+                prefix_cap=args.prefix_cap,
+                window_size=args.window_size,
+                warmup=args.warmup,
+                seed=seed,
+            )
+            row["seed"] = seed
+            row["backend"] = args.backend
+            row["model"] = args.model
+            row["workload"] = args.workload
+            all_rows.append(row)
+
+    df = pd.DataFrame(all_rows)
+    df.to_csv(out_dir / f"exp3_{args.backend}_{args.workload}.csv", index=False)
+    print(df[["config_id", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "energy_joules", "mean_f1", "false_cache_reuse_rate_pct"]].to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -46,3 +46,16 @@ Across 30 matched seeds (10,000 requests, 2,000 warm-up, 8,000 evaluated):
 ![Cost Ratio Sweep](results/figures/exp2_cost_ratio_sweep.png)
 
 See [EXPERIMENT_REPORT.md](EXPERIMENT_REPORT.md) for the complete numerical tables and statistical summary.
+
+## Extended Research Modules (Phases 2, 3, 5 & Experiment 3 Prep)
+
+- `src/phase2_theory.py` -- Che's analytical LRU approximation verification (`1.71%` mean error), Schur-concavity majorization ladder, and multi-start Offline Static Oracle `S*` benchmark.
+- `src/phase3_5_extended.py` -- Matched-window (`W=1024`) progressive ablation (`CoverCache`, `Version A -> B -> C`), heterogeneous Qasper-like document costs, scale sweep (`8 -> 16 -> 32` docs), and async optimizer interval Pareto curve (`T = 1..25` misses, `6.3 us/req` amortized).
+- `src/exp3_qasper.py` & `notebooks/kaggle_exp3_qasper.ipynb` -- Real GPU validation pipeline for Kaggle (`Qwen/Qwen3-1.7B`, `allenai/qasper`, SentenceTransformers, NVML GPU energy polling, Configurations A-I, plus `--backend mock` CPU test mode).
+- `PAPER_DRAFT_OUTLINE.md` -- 10-section manuscript outline populated with verified CPU results and Experiment 3 GPU placeholders.
+
+![Theory & Schur-Concavity](results/figures/phase2_theory_and_oracle.png)
+
+![Phase 3 Matched-Window Benchmark vs Offline Oracle](results/figures/phase3_matched_window_ablation.png)
+
+![Phase 5 Generalizability & Async Pareto](results/figures/phase5_generalizability.png)

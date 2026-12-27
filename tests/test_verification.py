@@ -137,3 +137,43 @@ def test_shuffled_sequences_preserves_multiset() -> None:
     pred_pairs = sorted((r.document_id, r.question_id, r.is_unique) for r in r_pred)
     shuf_pairs = sorted((r.document_id, r.question_id, r.is_unique) for r in r_shuf)
     assert pred_pairs == shuf_pairs
+
+
+def test_che_approximation_and_schur_concavity() -> None:
+    from src.phase2_theory import che_lru_prefix_miss_rate
+
+    # Distributed uniform over 8 docs vs Concentrated (4 docs at 0.20 weight, 4 docs at 1.00 weight)
+    q_dist = np.ones(8) / 8.0
+    q_conc = np.array([0.2, 0.2, 0.2, 0.2, 1.0, 1.0, 1.0, 1.0])
+    q_conc = q_conc / q_conc.sum()
+
+    mr_dist, _ = che_lru_prefix_miss_rate(q_dist, prefix_cap=4)
+    mr_conc, _ = che_lru_prefix_miss_rate(q_conc, prefix_cap=4)
+    # Distributed uniform LRU(4) on 8 items has exact miss rate 0.50; Che approximates closely
+    assert 0.47 < mr_dist < 0.53
+    # Schur-concavity: majorized concentrated distribution must have strictly lower prefix miss rate
+    assert mr_conc < mr_dist * 0.72
+
+
+def test_exp3_mock_pipeline_end_to_end() -> None:
+    from src.exp3_qasper import (
+        MockInferenceBackend,
+        VectorSemanticStore,
+        build_qasper_request_stream,
+        make_synthetic_qasper_papers,
+        run_exp3_config,
+    )
+
+    papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+    stream = build_qasper_request_stream(papers, n_requests=120, workload_mode="predictable_sequences", seed=7)
+    backend = MockInferenceBackend(prefix_cap=4)
+    vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+
+    res_lfu = run_exp3_config("E_lfu", "lfu", True, True, stream, backend, vstore, warmup=40, window_size=64, seed=7)
+    res_coord = run_exp3_config(
+        "I_coord", "counterfactual_coordinated", True, True, stream, backend, vstore, warmup=40, window_size=64, seed=7
+    )
+    assert res_lfu["eval_requests"] == 80
+    assert res_coord["eval_requests"] == 80
+    assert res_coord["mean_f1"] > 0.9
+    assert res_coord["false_cache_reuse_rate_pct"] < 5.0
