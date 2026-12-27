@@ -35,7 +35,7 @@ from .policies import BaseSemanticPolicy, CoordinatedCounterfactualPolicy, POLIC
 # ---------------------------------------------------------------------------
 
 def normalize_answer(text: str) -> str:
-    text = re.sub(r"<think>.*?</think>", " ", text, flags=re.DOTALL)
+    text = re.sub(r"<think>.*?(?:</think>|$)", " ", text, flags=re.DOTALL)
     text = text.lower()
     text = "".join(ch for ch in text if ch not in set(string.punctuation))
     text = re.sub(r"\b(a|an|the)\b", " ", text)
@@ -460,7 +460,7 @@ class VectorSemanticStore:
         if not use_mock and self._model is None:
             from sentence_transformers import SentenceTransformer  # type: ignore
 
-            self._model = SentenceTransformer(embedder_name)
+            self._model = SentenceTransformer(embedder_name, device="cpu")
         self._entries: dict[int, tuple[int, np.ndarray, str, int]] = {}
         self._next_key_id = 1
         self._vec_cache: dict[str, np.ndarray] = {}
@@ -600,7 +600,8 @@ class HuggingFaceKVBackend:
         self,
         model_name: str = "Qwen/Qwen3-1.7B",
         prefix_cap: int = 4,
-        max_new_tokens: int = 48,
+        max_new_tokens: int = 32,
+        device_index: int = 0,
     ) -> None:
         import torch  # type: ignore
         from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
@@ -608,14 +609,21 @@ class HuggingFaceKVBackend:
         self.torch = torch
         self.prefix_cap = prefix_cap
         self.max_new_tokens = max_new_tokens
+        self.device_index = device_index
+        self.device = torch.device(f"cuda:{device_index}" if torch.cuda.is_available() else "cpu")
         self.tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
         self.model = AutoModelForCausalLM.from_pretrained(
             model_name,
-            torch_dtype=torch.float16,
-            device_map="auto",
+            torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
             trust_remote_code=True,
-        )
+        ).to(self.device)
         self.model.eval()
+        self._stop_ids: set[int] = set()
+        if self.tokenizer.eos_token_id is not None:
+            self._stop_ids.add(int(self.tokenizer.eos_token_id))
+        im_end = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
+        if isinstance(im_end, int) and im_end >= 0:
+            self._stop_ids.add(im_end)
         self._kv_lru: OrderedDict[int, tuple[tuple[tuple[Any, Any], ...], int]] = OrderedDict()
 
     def reset_prefix_cache(self) -> None:
@@ -642,13 +650,18 @@ class HuggingFaceKVBackend:
 
     def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
         torch = self.torch
-        prefix_prompt = f"Paper:\n{query.paper_text}\n\n"
-        suffix_prompt = f"Question: {query.question_text}\nConcise factual answer (one sentence):"
-        device = next(self.model.parameters()).device
-        eos_id = self.tokenizer.eos_token_id
+        # Official Qwen3 ChatML non-thinking template: invariant paper prefix enables 100% KV reuse,
+        # while empty <think></think> disables chain-of-thought so the model emits the direct answer.
+        prefix_prompt = (
+            "<|im_start|>system\nYou are a concise scientific QA assistant. "
+            "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
+            f"<|im_start|>user\nPaper:\n{query.paper_text}\n\n"
+        )
+        suffix_prompt = f"Question: {query.question_text}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n"
+        device = self.device
 
         if torch.cuda.is_available():
-            torch.cuda.synchronize()
+            torch.cuda.synchronize(device)
         t_start = time.perf_counter()
 
         with torch.no_grad():
@@ -679,31 +692,31 @@ class HuggingFaceKVBackend:
                 out = self.model(input_ids=suf_ids, past_key_values=past_kv, use_cache=True)
 
             if torch.cuda.is_available():
-                torch.cuda.synchronize()
+                torch.cuda.synchronize(device)
             t_prefill_done = time.perf_counter()
 
             # Greedy decode loop
             next_tok = torch.argmax(out.logits[:, -1, :], dim=-1, keepdim=True)
             past_kv = out.past_key_values
-            gen_ids = [int(next_tok.item())]
+            first_id = int(next_tok.item())
+            gen_ids = [] if first_id in self._stop_ids else [first_id]
 
-            for _ in range(self.max_new_tokens - 1):
-                if eos_id is not None and gen_ids[-1] == eos_id:
-                    break
-                step_out = self.model(input_ids=next_tok, past_key_values=past_kv, use_cache=True)
-                past_kv = step_out.past_key_values
-                next_tok = torch.argmax(step_out.logits[:, -1, :], dim=-1, keepdim=True)
-                tid = int(next_tok.item())
-                gen_ids.append(tid)
-                if eos_id is not None and tid == eos_id:
-                    break
+            if first_id not in self._stop_ids:
+                for _ in range(self.max_new_tokens - 1):
+                    step_out = self.model(input_ids=next_tok, past_key_values=past_kv, use_cache=True)
+                    past_kv = step_out.past_key_values
+                    next_tok = torch.argmax(step_out.logits[:, -1, :], dim=-1, keepdim=True)
+                    tid = int(next_tok.item())
+                    if tid in self._stop_ids:
+                        break
+                    gen_ids.append(tid)
 
         if torch.cuda.is_available():
-            torch.cuda.synchronize()
+            torch.cuda.synchronize(device)
         t_end = time.perf_counter()
 
         ans_text = self.tokenizer.decode(gen_ids, skip_special_tokens=True).strip()
-        ans_text = re.sub(r"<think>.*?</think>", "", ans_text, flags=re.DOTALL).strip()
+        ans_text = re.sub(r"<think>.*?(?:</think>|$)", "", ans_text, flags=re.DOTALL).strip()
         return InferenceOutput(
             answer_text=ans_text,
             latency_sec=t_end - t_start,
@@ -747,6 +760,7 @@ def run_exp3_config(
     warmup: int = 60,
     seed: int = 42,
     p_scale_per_1k: float = 2.0,
+    device_index: int = 0,
 ) -> dict[str, Any]:
     backend.reset_prefix_cache()
     vector_store.reset_entries()
@@ -770,7 +784,7 @@ def run_exp3_config(
         )
 
     shadow_prefix = PrefixCacheLRU(pref_cap)
-    energy_mon = GPUEnergyMonitor()
+    energy_mon = GPUEnergyMonitor(device_index=device_index)
 
     latencies: list[float] = []
     cold_prefill_times: list[float] = []
@@ -890,7 +904,9 @@ def main() -> None:
     parser.add_argument("--semantic-cap", type=int, default=16)
     parser.add_argument("--prefix-cap", type=int, default=4)
     parser.add_argument("--window-size", type=int, default=256)
-    parser.add_argument("--max-new-tokens", type=int, default=48)
+    parser.add_argument("--max-new-tokens", type=int, default=32)
+    parser.add_argument("--max-paper-chars", type=int, default=10000)
+    parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--output-dir", default="results/exp3")
     args = parser.parse_args()
@@ -904,9 +920,9 @@ def main() -> None:
         backend: InferenceBackend = MockInferenceBackend(prefix_cap=args.prefix_cap)
         vec_store = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
     else:
-        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4)
+        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars)
         vec_store = VectorSemanticStore(similarity_threshold=0.86, use_mock=False)
-        backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens)
+        backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens, device_index=args.device_index)
 
     all_rows = []
     for seed in args.seeds:
@@ -931,6 +947,7 @@ def main() -> None:
                 window_size=args.window_size,
                 warmup=args.warmup,
                 seed=seed,
+                device_index=args.device_index,
             )
             row["seed"] = seed
             row["backend"] = args.backend
