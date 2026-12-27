@@ -1,0 +1,566 @@
+"""Online semantic cache eviction policies and chronological workload replay engine."""
+
+from __future__ import annotations
+
+from collections import Counter, OrderedDict, deque
+from dataclasses import dataclass, field
+import time
+from typing import Sequence
+
+import numpy as np
+
+from .models import (
+    CostModel,
+    PrefixCacheLRU,
+    Request,
+    evaluate_candidates_python,
+    evaluate_direct_ring_jit,
+    evaluate_full_ring_jit,
+)
+
+
+class RollingWindow:
+    """Fixed-size ring buffer of recent requests for fast numpy/Numba counterfactual replay."""
+
+    def __init__(self, max_len: int = 512) -> None:
+        self.max_len = max_len
+        self._docs = np.empty(max_len, dtype=np.int32)
+        self._keys = np.empty(max_len, dtype=np.int32)
+        self._P = np.empty(max_len, dtype=np.float64)
+        self._R = np.empty(max_len, dtype=np.float64)
+        self._write_idx = 0
+        self._size = 0
+        self.key_counts: Counter[int] = Counter()
+        self.doc_recurring_counts: Counter[int] = Counter()
+
+    def append(self, req: Request) -> None:
+        if self._size == self.max_len:
+            old_key = int(self._keys[self._write_idx])
+            old_doc = int(self._docs[self._write_idx])
+            self.key_counts[old_key] -= 1
+            if self.key_counts[old_key] <= 0:
+                del self.key_counts[old_key]
+            if old_key >= 0:
+                self.doc_recurring_counts[old_doc] -= 1
+                if self.doc_recurring_counts[old_doc] <= 0:
+                    del self.doc_recurring_counts[old_doc]
+        else:
+            self._size += 1
+
+        self._docs[self._write_idx] = req.document_id
+        self._keys[self._write_idx] = req.key_id
+        self._P[self._write_idx] = req.prefix_cost
+        self._R[self._write_idx] = req.base_cost
+        self.key_counts[req.key_id] += 1
+        if req.key_id >= 0:
+            self.doc_recurring_counts[req.document_id] += 1
+
+        self._write_idx = (self._write_idx + 1) % self.max_len
+
+    def chronological_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Return contiguous arrays ordered oldest -> newest."""
+        if self._size < self.max_len:
+            n = self._size
+            return self._docs[:n], self._keys[:n], self._P[:n], self._R[:n]
+        idx = self._write_idx
+        if idx == 0:
+            return self._docs, self._keys, self._P, self._R
+        docs = np.concatenate((self._docs[idx:], self._docs[:idx]))
+        keys = np.concatenate((self._keys[idx:], self._keys[:idx]))
+        ps = np.concatenate((self._P[idx:], self._P[:idx]))
+        rs = np.concatenate((self._R[idx:], self._R[:idx]))
+        return docs, keys, ps, rs
+
+    def ring_view(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, int]:
+        start_idx = self._write_idx if self._size == self.max_len else 0
+        return self._docs, self._keys, self._P, self._R, start_idx, self._size
+
+    def __len__(self) -> int:
+        return self._size
+
+
+class BaseSemanticPolicy:
+    """Base interface for online semantic cache admission and eviction."""
+
+    name: str = "base"
+
+    def __init__(
+        self,
+        semantic_cap: int,
+        prefix_cap: int,
+        window_size: int = 512,
+        seed: int = 0,
+    ) -> None:
+        self.semantic_cap = semantic_cap
+        self.prefix_cap = prefix_cap
+        self.window_size = window_size
+        self.rng = np.random.default_rng(seed)
+        self.cache: OrderedDict[int, int] = OrderedDict()  # key_id -> document_id
+        self.window = RollingWindow(window_size)
+        self.decisions_made: int = 0
+        self.swaps_made: int = 0
+        self.optimizer_time_sec: float = 0.0
+
+    def is_hit(self, key_id: int) -> bool:
+        return key_id in self.cache
+
+    def on_hit(self, req: Request) -> None:
+        self.window.append(req)
+        self.cache.move_to_end(req.key_id)
+
+    def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
+        self.window.append(req)
+        if self.semantic_cap <= 0:
+            return
+        if len(self.cache) < self.semantic_cap:
+            self.cache[req.key_id] = req.document_id
+            return
+        t0 = time.perf_counter()
+        self.decisions_made += 1
+        swapped = self._decide_full_cache(req, prefix_hit, prefix_cache)
+        self.optimizer_time_sec += time.perf_counter() - t0
+        if swapped:
+            self.swaps_made += 1
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        raise NotImplementedError
+
+    def doc_distribution(self) -> dict[int, int]:
+        counts: dict[int, int] = {}
+        for doc in self.cache.values():
+            counts[doc] = counts.get(doc, 0) + 1
+        return counts
+
+
+class PrefixOnlyPolicy(BaseSemanticPolicy):
+    name = "prefix_only"
+
+    def __init__(self, semantic_cap: int, prefix_cap: int, window_size: int = 512, seed: int = 0) -> None:
+        super().__init__(0, prefix_cap, window_size, seed)
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        return False
+
+
+class LRUPolicy(BaseSemanticPolicy):
+    name = "lru"
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        self.cache.popitem(last=False)
+        self.cache[req.key_id] = req.document_id
+        return True
+
+
+class RandomPolicy(BaseSemanticPolicy):
+    name = "random"
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        keys = list(self.cache.keys())
+        victim = keys[int(self.rng.integers(0, len(keys)))]
+        del self.cache[victim]
+        self.cache[req.key_id] = req.document_id
+        return True
+
+
+class LFUPolicy(BaseSemanticPolicy):
+    """Windowed LFU with frequency-gated admission (strong online LFU baseline)."""
+
+    name = "lfu"
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        counts = self.window.key_counts
+        cand_freq = counts.get(req.key_id, 0)
+        # Find least-frequently-used entry in cache (OrderedDict order breaks ties by LRU)
+        min_key = None
+        min_freq = 10**9
+        for k in self.cache:
+            f = counts.get(k, 0)
+            if f < min_freq:
+                min_freq = f
+                min_key = k
+        if min_key is not None and cand_freq > min_freq:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class CostAwarePolicy(BaseSemanticPolicy):
+    """Prioritize frequently requested, expensive answers (frequency x full inference cost)."""
+
+    name = "cost_aware"
+
+    def __init__(self, semantic_cap: int, prefix_cap: int, window_size: int = 512, seed: int = 0) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self._key_unit_cost: dict[int, float] = {}
+
+    def on_hit(self, req: Request) -> None:
+        self._key_unit_cost[req.key_id] = req.prefix_cost + req.base_cost
+        super().on_hit(req)
+
+    def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
+        self._key_unit_cost[req.key_id] = req.prefix_cost + req.base_cost
+        super().on_miss(req, prefix_hit, prefix_cache)
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        counts = self.window.key_counts
+        cand_score = counts.get(req.key_id, 0) * (req.prefix_cost + req.base_cost)
+        min_key = None
+        min_score = float("inf")
+        for k in self.cache:
+            sc = counts.get(k, 0) * self._key_unit_cost.get(k, req.prefix_cost + req.base_cost)
+            if sc < min_score:
+                min_score = sc
+                min_key = k
+        if min_key is not None and cand_score > min_score + 1e-9:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class PrefixAwareBaselinePolicy(BaseSemanticPolicy):
+    """Discount answers whose document prefixes are already hot in the prefix cache."""
+
+    name = "prefix_aware_baseline"
+
+    def __init__(self, semantic_cap: int, prefix_cap: int, window_size: int = 512, seed: int = 0) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self._doc_miss_ema: dict[int, float] = {}
+        self._alpha = 0.05
+        self._key_costs: dict[int, tuple[float, float]] = {}
+
+    def on_hit(self, req: Request) -> None:
+        self._key_costs[req.key_id] = (req.prefix_cost, req.base_cost)
+        super().on_hit(req)
+
+    def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
+        self._key_costs[req.key_id] = (req.prefix_cost, req.base_cost)
+        prev = self._doc_miss_ema.get(req.document_id, 0.5)
+        miss_obs = 0.0 if prefix_hit else 1.0
+        self._doc_miss_ema[req.document_id] = (1.0 - self._alpha) * prev + self._alpha * miss_obs
+        super().on_miss(req, prefix_hit, prefix_cache)
+
+    def _score(self, key_id: int, doc_id: int, prefix_cache: PrefixCacheLRU) -> float:
+        freq = self.window.key_counts.get(key_id, 0)
+        p_cost, r_cost = self._key_costs.get(key_id, (4.0, 1.0))
+        p_miss = self._doc_miss_ema.get(doc_id, 0.5)
+        # Additionally discount if currently resident in prefix cache
+        residency_factor = 0.5 if prefix_cache.contains(doc_id) else 1.0
+        expected_cost = r_cost + (p_miss * residency_factor) * p_cost
+        return freq * expected_cost
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        cand_score = self._score(req.key_id, req.document_id, prefix_cache)
+        min_key = None
+        min_score = float("inf")
+        for k, d in self.cache.items():
+            sc = self._score(k, d, prefix_cache)
+            if sc < min_score:
+                min_score = sc
+                min_key = k
+        if min_key is not None and cand_score > min_score + 1e-9:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class StaticConcentrationPolicy(BaseSemanticPolicy):
+    """Concentrate semantic cache slots onto the top recurring documents.
+
+    Packs full documents (all recurring questions of a document together) ranked by
+    windowed recurring document volume, with deterministic doc-id tie-breaking so
+    it stably concentrates even under uniform traffic.
+    """
+
+    name = "static_concentration"
+
+    def __init__(
+        self,
+        semantic_cap: int,
+        prefix_cap: int,
+        window_size: int = 512,
+        seed: int = 0,
+        questions_per_doc: int = 4,
+    ) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self.questions_per_doc = questions_per_doc
+        self.target_doc_count = max(1, (semantic_cap + questions_per_doc - 1) // questions_per_doc)
+
+    def _target_docs(self) -> set[int]:
+        doc_counts = self.window.doc_recurring_counts
+        # Quantize slightly or add small doc-id tie-breaker so uniform traffic locks onto a stable set
+        ranked = sorted(
+            doc_counts.keys(),
+            key=lambda d: (doc_counts[d] // 4, -d),
+            reverse=True,
+        )
+        return set(ranked[: self.target_doc_count])
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        counts = self.window.key_counts
+        cand_freq = counts.get(req.key_id, 0)
+        if cand_freq <= 1:
+            return False
+
+        targets = self._target_docs()
+        cand_in_target = req.document_id in targets
+
+        # Score cached items: (in_target_doc, frequency)
+        min_key = None
+        min_tuple = (2, 10**9)
+        for k, d in self.cache.items():
+            t = (1 if d in targets else 0, counts.get(k, 0))
+            if t < min_tuple:
+                min_tuple = t
+                min_key = k
+
+        cand_tuple = (1 if cand_in_target else 0, cand_freq)
+        if min_key is not None and cand_tuple > min_tuple:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class CounterfactualDirectPolicy(BaseSemanticPolicy):
+    """Version A (Ablation): Uses window + cost model + prefix cache simulation, DIRECT savings only.
+
+    V_A(x) = V_direct(x | S): measures direct compute savings of admitting cand vs
+    direct compute loss of evicting e_i while holding all other requests' prefix states fixed.
+    """
+
+    name = "counterfactual_direct"
+
+    def __init__(
+        self,
+        semantic_cap: int,
+        prefix_cap: int,
+        window_size: int = 512,
+        seed: int = 0,
+        use_jit: bool = True,
+    ) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self.use_jit = use_jit
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        cache_keys_list = list(self.cache.keys())
+        if self.use_jit:
+            r_docs, r_keys, r_ps, r_rs, start_idx, size = self.window.ring_view()
+            cache_arr = np.asarray(cache_keys_list, dtype=np.int32)
+            _, direct_cand, direct_evict = evaluate_direct_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
+            )
+            min_idx = int(np.argmin(direct_evict))
+            min_loss = float(direct_evict[min_idx])
+        else:
+            docs, keys, ps, rs = self.window.chronological_arrays()
+            _, direct_cand, direct_evict_py, _ = evaluate_candidates_python(
+                docs, keys, ps, rs, cache_keys_list, int(req.key_id), self.prefix_cap
+            )
+            min_idx = min(range(len(direct_evict_py)), key=lambda i: direct_evict_py[i])
+            min_loss = float(direct_evict_py[min_idx])
+
+        if direct_cand > min_loss + 1e-9:
+            victim = cache_keys_list[min_idx]
+            del self.cache[victim]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+class CounterfactualFullPolicy(BaseSemanticPolicy):
+    r"""Version B (Proposed Architecture): Full counterfactual replay capturing V_direct + V_indirect.
+
+    Evaluates S_0 (reject) and S_i = (S \ {e_i}) U {cand} by replaying the historical
+    window through the simulated prefix cache and selecting the minimum total cost.
+    """
+
+    name = "counterfactual_full"
+
+    def __init__(
+        self,
+        semantic_cap: int,
+        prefix_cap: int,
+        window_size: int = 512,
+        seed: int = 0,
+        use_jit: bool = True,
+        min_gain_margin: float = 1e-9,
+    ) -> None:
+        super().__init__(semantic_cap, prefix_cap, window_size, seed)
+        self.use_jit = use_jit
+        self.min_gain_margin = min_gain_margin
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        cache_keys_list = list(self.cache.keys())
+        if self.use_jit:
+            r_docs, r_keys, r_ps, r_rs, start_idx, size = self.window.ring_view()
+            cache_arr = np.asarray(cache_keys_list, dtype=np.int32)
+            baseline_cost, _, _, full_costs = evaluate_full_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
+            )
+            best_idx = int(np.argmin(full_costs))
+            best_cost = float(full_costs[best_idx])
+        else:
+            docs, keys, ps, rs = self.window.chronological_arrays()
+            baseline_cost, _, _, full_costs_py = evaluate_candidates_python(
+                docs, keys, ps, rs, cache_keys_list, int(req.key_id), self.prefix_cap
+            )
+            best_idx = min(range(len(full_costs_py)), key=lambda i: full_costs_py[i])
+            best_cost = float(full_costs_py[best_idx])
+
+        if best_cost < baseline_cost - self.min_gain_margin:
+            victim = cache_keys_list[best_idx]
+            del self.cache[victim]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
+POLICY_REGISTRY: dict[str, type[BaseSemanticPolicy]] = {
+    "prefix_only": PrefixOnlyPolicy,
+    "lru": LRUPolicy,
+    "lfu": LFUPolicy,
+    "random": RandomPolicy,
+    "cost_aware": CostAwarePolicy,
+    "prefix_aware_baseline": PrefixAwareBaselinePolicy,
+    "static_concentration": StaticConcentrationPolicy,
+    "counterfactual_direct": CounterfactualDirectPolicy,
+    "counterfactual_full": CounterfactualFullPolicy,
+}
+
+
+@dataclass
+class SimulationResult:
+    policy_name: str
+    workload_name: str
+    seed: int
+    total_requests: int
+    warmup_requests: int
+    eval_requests: int
+    semantic_hits: int
+    llm_calls: int
+    prefix_hits: int
+    prefix_misses: int
+    total_cost: float
+    semantic_hit_rate: float
+    prefix_hit_rate: float
+    decisions_made: int
+    swaps_made: int
+    optimizer_time_ms: float
+    us_per_decision: float
+    mean_doc_concentration_hhi: float
+    trace: list[dict[str, float]] = field(default_factory=list)
+
+
+def compute_hhi(doc_counts: dict[int, int]) -> float:
+    """Herfindahl-Hirschman Index of semantic cache entries across documents (higher = more concentrated)."""
+    total = sum(doc_counts.values())
+    if total == 0:
+        return 0.0
+    return sum((c / total) ** 2 for c in doc_counts.values())
+
+
+def run_online_simulation(
+    requests: Sequence[Request],
+    policy: BaseSemanticPolicy,
+    prefix_cap: int,
+    warmup: int = 2000,
+    cost_model: CostModel | None = None,
+    record_trace_every: int = 0,
+    workload_name: str = "",
+    seed: int = 0,
+) -> SimulationResult:
+    """Execute chronological online replay of requests through semantic + prefix caches."""
+    cm = cost_model or CostModel()
+    prefix_cache = PrefixCacheLRU(prefix_cap)
+
+    sem_hits = 0
+    llm_calls = 0
+    prefix_hits = 0
+    prefix_misses = 0
+    total_cost = 0.0
+    hhi_samples: list[float] = []
+    trace: list[dict[str, float]] = []
+
+    win_cost = 0.0
+    win_misses = 0
+    win_sem_hits = 0
+    win_count = 0
+
+    for t, req in enumerate(requests):
+        in_eval = t >= warmup
+        if policy.is_hit(req.key_id):
+            policy.on_hit(req)
+            step_cost = 0.0
+            if in_eval:
+                sem_hits += 1
+            if record_trace_every > 0:
+                win_sem_hits += 1
+        else:
+            p_hit = prefix_cache.access(req.document_id)
+            step_cost = cm.call_cost(p_hit, req.prefix_cost, req.base_cost)
+            policy.on_miss(req, p_hit, prefix_cache)
+            if in_eval:
+                llm_calls += 1
+                if p_hit:
+                    prefix_hits += 1
+                else:
+                    prefix_misses += 1
+                total_cost += step_cost
+            if record_trace_every > 0 and not p_hit:
+                win_misses += 1
+
+        if in_eval and (t % 100 == 0):
+            hhi_samples.append(compute_hhi(policy.doc_distribution()))
+
+        if record_trace_every > 0:
+            win_cost += step_cost
+            win_count += 1
+            if win_count == record_trace_every:
+                doc_dist = policy.doc_distribution()
+                trace.append(
+                    {
+                        "step": float(t + 1),
+                        "avg_cost": win_cost / win_count,
+                        "prefix_miss_rate": win_misses / win_count,
+                        "semantic_hit_rate": win_sem_hits / win_count,
+                        "hhi": compute_hhi(doc_dist),
+                        "n_docs_cached": float(len(doc_dist)),
+                    }
+                )
+                win_cost = 0.0
+                win_misses = 0
+                win_sem_hits = 0
+                win_count = 0
+
+    eval_n = max(1, len(requests) - warmup)
+    opt_ms = policy.optimizer_time_sec * 1000.0
+    us_per_dec = (
+        (policy.optimizer_time_sec * 1e6) / policy.decisions_made
+        if policy.decisions_made > 0
+        else 0.0
+    )
+
+    return SimulationResult(
+        policy_name=policy.name,
+        workload_name=workload_name,
+        seed=seed,
+        total_requests=len(requests),
+        warmup_requests=warmup,
+        eval_requests=len(requests) - warmup,
+        semantic_hits=sem_hits,
+        llm_calls=llm_calls,
+        prefix_hits=prefix_hits,
+        prefix_misses=prefix_misses,
+        total_cost=total_cost,
+        semantic_hit_rate=sem_hits / eval_n,
+        prefix_hit_rate=(prefix_hits / llm_calls) if llm_calls > 0 else 0.0,
+        decisions_made=policy.decisions_made,
+        swaps_made=policy.swaps_made,
+        optimizer_time_ms=opt_ms,
+        us_per_decision=us_per_dec,
+        mean_doc_concentration_hhi=float(np.mean(hhi_samples)) if hhi_samples else 0.0,
+        trace=trace,
+    )

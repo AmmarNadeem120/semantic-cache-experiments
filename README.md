@@ -1,0 +1,48 @@
+# Beyond Hit Rate: Coordinating Semantic Response Caching and Prefix Reuse for Compute-Efficient LLM Serving
+
+Simulation, mathematical verification, and online eviction benchmark suite for coordinating semantic response caching with downstream LLM KV prefix caching.
+
+## Quick Start
+
+```powershell
+# Verify Section 6 mathematical proof + run Experiment 1 (100 trials + 5 sensitivity conditions)
+py -3 -X utf8 -m src.exp1
+
+# Run Experiment 2 (5 workloads x 9 policies x 30 seeds + P/R cost-ratio sweep + dynamics traces)
+py -3 -X utf8 -m src.exp2
+
+# Regenerate all figures into results/figures/
+py -3 -X utf8 -m src.visualize
+
+# Run automated verification tests
+py -3 -X utf8 -m pytest -v -p no:cacheprovider tests
+```
+
+## Repository Structure
+
+- `src/models.py` -- Request/cost models, exact LRU prefix cache, pure-Python reference replay, and zero-copy Numba ring-buffer counterfactual kernels (`66.5 us/decision`, `60.2x` faster than pure Python).
+- `src/workloads.py` -- Section 6 13-request counterexample, Experiment 1 synthetic document-QA generator, and 5 Experiment 2 workloads (`uniform`, `bursty`, `changing_popularity`, `predictable_sequences`, `shuffled_sequences`).
+- `src/policies.py` -- Online chronological simulator and 9 policies (`prefix_only`, `random`, `lru`, `lfu`, `cost_aware`, `prefix_aware_baseline`, `static_concentration`, `counterfactual_direct` [Version A], `counterfactual_full` [Version B]).
+- `src/exp1.py` / `src/exp2.py` -- Experiment runners and paired statistical analysis (`t`-test, Wilcoxon signed-rank, 95% CIs, Cohen's `d`).
+- `src/visualize.py` -- Publication-ready figure generation.
+- `tests/test_verification.py` -- Verification suite for math proofs, Experiment 1 reproduction, Numba/Python equivalence, and `Delta_total = Delta_direct + Delta_indirect`.
+
+## Key Results
+
+### Experiment 1: Establishing the Phenomenon
+At an identical **40.1%** semantic hit rate and 4,000 requests (8 docs, 4 recurring questions/doc, 20% unique, semantic cap 16, prefix cap 4), **Concentrated** placement cuts downstream document prefix misses by **35.69%** compared to **Distributed** placement (`766.1` vs `1,191.2` misses across 100 trials).
+
+![Experiment 1 Phenomenon](results/figures/exp1_phenomenon.png)
+
+### Experiment 2: Direct vs Indirect Ablation & `P/R` Crossover
+Across 30 matched seeds (10,000 requests, 2,000 warm-up, 8,000 evaluated):
+
+- At `P/R = 4`, **Version B (`Direct + Indirect`)** beats every baseline on **Uniform** (`-14.0%` vs LFU, `-5.1%` vs Version A, `p = 6.9e-16`) and **Predictable Sequences** (`-12.1%` vs LFU, `-9.0%` vs Static Concentration, `-2.6%` vs Version A) while deliberately accepting an **18.2 percentage point lower semantic hit rate** (`35.97%` vs `54.18%`).
+- On skewed random-order workloads at `P/R = 4`, unregularized single-window replay (`window=512, margin=0`) overfits noisy permutations and loses to Static Concentration; adding window/hysteresis regularization (`window=1024, margin=8`) eliminates most excess swaps.
+- At long-document prefix cost ratios (`P/R = 16`), **Version B** outperforms every policy on all swept workloads, including **Changing Popularity** (`-12.8%` vs LFU, `-5.4%` vs Static Concentration, `-10.3%` vs Version A) with a **23.3 percentage point lower semantic hit rate** (`33.2%` vs `56.5%`).
+
+![Direct vs Indirect Ablation](results/figures/exp2_ablation_direct_vs_indirect.png)
+
+![Cost Ratio Sweep](results/figures/exp2_cost_ratio_sweep.png)
+
+See [EXPERIMENT_REPORT.md](EXPERIMENT_REPORT.md) for the complete numerical tables and statistical summary.

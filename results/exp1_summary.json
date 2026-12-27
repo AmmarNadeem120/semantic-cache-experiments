@@ -1,0 +1,125 @@
+{
+  "section6_math_example": {
+    "cache_X": {
+      "total_requests": 13.0,
+      "semantic_hits": 2.0,
+      "semantic_hit_rate": 0.15384615384615385,
+      "llm_calls": 11.0,
+      "prefix_hits": 2.0,
+      "prefix_misses": 9.0,
+      "total_cost": 47.0
+    },
+    "cache_Y": {
+      "total_requests": 13.0,
+      "semantic_hits": 3.0,
+      "semantic_hit_rate": 0.23076923076923078,
+      "llm_calls": 10.0,
+      "prefix_hits": 0.0,
+      "prefix_misses": 10.0,
+      "total_cost": 50.0
+    },
+    "crossover_checks": [
+      {
+        "P": 0.5,
+        "R": 1.0,
+        "C_X": 15.5,
+        "C_Y": 15.0,
+        "X_beats_Y": false
+      },
+      {
+        "P": 1.0,
+        "R": 1.0,
+        "C_X": 20.0,
+        "C_Y": 20.0,
+        "X_beats_Y": false
+      },
+      {
+        "P": 2.0,
+        "R": 1.0,
+        "C_X": 29.0,
+        "C_Y": 30.0,
+        "X_beats_Y": true
+      },
+      {
+        "P": 4.0,
+        "R": 1.0,
+        "C_X": 47.0,
+        "C_Y": 50.0,
+        "X_beats_Y": true
+      },
+      {
+        "P": 8.0,
+        "R": 1.0,
+        "C_X": 83.0,
+        "C_Y": 90.0,
+        "X_beats_Y": true
+      }
+    ]
+  },
+  "exp1_main": {
+    "Distributed": {
+      "semantic_hit_rate_pct": 40.1785,
+      "llm_calls_mean": 2392.86,
+      "prefix_misses_mean": 1191.25,
+      "prefix_misses_std": 29.192629137499697,
+      "prefix_miss_reduction_pct": 0.0,
+      "total_cost_mean": 7157.86,
+      "total_cost_reduction_pct": 0.0
+    },
+    "Random": {
+      "semantic_hit_rate_pct": 40.008,
+      "llm_calls_mean": 2399.68,
+      "prefix_misses_mean": 1110.84,
+      "prefix_misses_std": 53.56120260265273,
+      "prefix_miss_reduction_pct": 6.750052465897172,
+      "total_cost_mean": 6843.04,
+      "total_cost_reduction_pct": 4.398241932644664
+    },
+    "Concentrated": {
+      "semantic_hit_rate_pct": 40.07925,
+      "llm_calls_mean": 2396.83,
+      "prefix_misses_mean": 766.08,
+      "prefix_misses_std": 31.734275514406225,
+      "prefix_miss_reduction_pct": 35.69108079748163,
+      "total_cost_mean": 5461.15,
+      "total_cost_reduction_pct": 23.7041517995602
+    }
+  },
+  "exp1_sensitivity": [
+    {
+      "condition": "Capacity of 2 documents",
+      "distributed_misses": 1791.83,
+      "concentrated_misses": 1538.31,
+      "prefix_miss_reduction_pct": 14.148663656708504,
+      "cost_reduction_pct": 10.56580524634474
+    },
+    {
+      "condition": "Capacity of 4 documents",
+      "distributed_misses": 1191.25,
+      "concentrated_misses": 766.08,
+      "prefix_miss_reduction_pct": 35.69108079748163,
+      "cost_reduction_pct": 23.7041517995602
+    },
+    {
+      "condition": "Capacity of 8 documents",
+      "distributed_misses": 8.0,
+      "concentrated_misses": 8.0,
+      "prefix_miss_reduction_pct": 0.0,
+      "cost_reduction_pct": -0.163720792128208
+    },
+    {
+      "condition": "Requests grouped by document",
+      "distributed_misses": 8.0,
+      "concentrated_misses": 8.0,
+      "prefix_miss_reduction_pct": 0.0,
+      "cost_reduction_pct": 0.14543960558750513
+    },
+    {
+      "condition": "50% nonrecurring questions",
+      "distributed_misses": 1496.72,
+      "concentrated_misses": 1371.12,
+      "prefix_miss_reduction_pct": 8.391683147148443,
+      "cost_reduction_pct": 5.580163574368235
+    }
+  ]
+}

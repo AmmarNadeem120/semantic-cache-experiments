@@ -1,0 +1,6 @@
+condition,distributed_misses,concentrated_misses,prefix_miss_reduction_pct,cost_reduction_pct
+Capacity of 2 documents,1791.83,1538.31,14.148663656708504,10.56580524634474
+Capacity of 4 documents,1191.25,766.08,35.69108079748163,23.7041517995602
+Capacity of 8 documents,8.0,8.0,0.0,-0.163720792128208
+Requests grouped by document,8.0,8.0,0.0,0.14543960558750513
+50% nonrecurring questions,1496.72,1371.12,8.391683147148443,5.580163574368235

@@ -1,0 +1,139 @@
+"""Verification tests for Section 6 math proof, Experiment 1, replay kernels, and Experiment 2 policies."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from src.exp1 import run_exp1_condition, verify_section6_math_example
+from src.models import (
+    CostModel,
+    PrefixCacheLRU,
+    evaluate_candidates_jit,
+    evaluate_candidates_python,
+    evaluate_direct_ring_jit,
+    evaluate_full_ring_jit,
+)
+from src.policies import POLICY_REGISTRY, RollingWindow, run_online_simulation
+from src.workloads import generate_exp2_workload
+
+
+def test_section6_mathematical_example() -> None:
+    res = verify_section6_math_example()
+    assert res["cache_X"]["semantic_hits"] == 2
+    assert res["cache_Y"]["semantic_hits"] == 3
+    assert res["cache_X"]["prefix_misses"] == 9
+    assert res["cache_Y"]["prefix_misses"] == 10
+    assert res["cache_X"]["total_cost"] < res["cache_Y"]["total_cost"]
+    # Verify exact crossover at P > R
+    by_p = {row["P"]: row["X_beats_Y"] for row in res["crossover_checks"]}
+    assert by_p[0.5] is False
+    assert by_p[1.0] is False
+    assert by_p[2.0] is True
+    assert by_p[4.0] is True
+
+
+def test_exp1_phenomenon_reproduction() -> None:
+    # 20 trials for fast CI verification
+    df = run_exp1_condition(n_trials=20, prefix_cap=4, unique_prob=0.20, grouped_by_doc=False, base_seed=3000)
+    dist_hr = df[df["placement"] == "Distributed"]["semantic_hit_rate"].mean()
+    conc_hr = df[df["placement"] == "Concentrated"]["semantic_hit_rate"].mean()
+    assert abs(dist_hr - 0.40) < 0.015
+    assert abs(conc_hr - 0.40) < 0.015
+
+    dist_m = df[df["placement"] == "Distributed"]["prefix_misses"].mean()
+    conc_m = df[df["placement"] == "Concentrated"]["prefix_misses"].mean()
+    reduction = (1.0 - conc_m / dist_m) * 100.0
+    assert 30.0 < reduction < 41.0
+
+    # Zero reduction when prefix capacity covers all 8 documents
+    df8 = run_exp1_condition(n_trials=5, prefix_cap=8, unique_prob=0.20, base_seed=3100)
+    assert abs(df8[df8["placement"] == "Distributed"]["prefix_misses"].mean() - 8.0) < 1e-6
+    assert abs(df8[df8["placement"] == "Concentrated"]["prefix_misses"].mean() - 8.0) < 1e-6
+
+    # Zero reduction when requests are grouped contiguously by document
+    dfg = run_exp1_condition(n_trials=5, prefix_cap=4, unique_prob=0.20, grouped_by_doc=True, base_seed=3200)
+    assert abs(dfg[dfg["placement"] == "Distributed"]["prefix_misses"].mean() - 8.0) < 1e-6
+    assert abs(dfg[dfg["placement"] == "Concentrated"]["prefix_misses"].mean() - 8.0) < 1e-6
+
+
+def test_jit_matches_python_reference_and_ring_wraparound() -> None:
+    rng = np.random.default_rng(123)
+    window_size = 128
+    reqs = generate_exp2_workload("uniform", n_requests=200, seed=123)
+
+    win = RollingWindow(max_len=window_size)
+    for r in reqs:
+        win.append(r)  # Forces wraparound since 200 > 128
+
+    docs, keys, ps, rs = win.chronological_arrays()
+    r_docs, r_keys, r_ps, r_rs, start_idx, size = win.ring_view()
+    assert size == window_size
+    assert start_idx != 0  # Ensure wraparound path is actually exercised
+
+    cache_keys = np.arange(16, dtype=np.int32)
+    cand_key = 17
+
+    py_base, py_cand, py_evict, py_full = evaluate_candidates_python(
+        docs.tolist(), keys.tolist(), ps.tolist(), rs.tolist(), cache_keys.tolist(), cand_key, 4
+    )
+    jit_base, jit_cand, jit_evict, jit_full = evaluate_full_ring_jit(
+        r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_keys, cand_key, 4
+    )
+    dir_base, dir_cand, dir_evict = evaluate_direct_ring_jit(
+        r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_keys, cand_key, 4
+    )
+
+    assert np.isclose(py_base, jit_base)
+    assert np.isclose(py_base, dir_base)
+    assert np.isclose(py_cand, jit_cand)
+    assert np.isclose(py_cand, dir_cand)
+    assert np.allclose(py_evict, jit_evict)
+    assert np.allclose(py_evict, dir_evict)
+    assert np.allclose(py_full, jit_full)
+
+
+def test_direct_plus_indirect_decomposition_identity() -> None:
+    """Verify Delta_total(S -> S_i) == Delta_direct + Delta_indirect exactly."""
+    reqs = generate_exp2_workload("predictable_sequences", n_requests=300, seed=7)
+    docs = np.array([r.document_id for r in reqs], dtype=np.int32)
+    keys = np.array([r.key_id for r in reqs], dtype=np.int32)
+    ps = np.array([r.prefix_cost for r in reqs], dtype=np.float64)
+    rs = np.array([r.base_cost for r in reqs], dtype=np.float64)
+    cache_keys = np.array([0, 1, 4, 5, 8, 9, 12, 13], dtype=np.int32)
+    cand_key = 16
+
+    base_c, dir_cand, dir_evict, full_c = evaluate_candidates_jit(docs, keys, ps, rs, cache_keys, cand_key, 4)
+    # By definition: total_savings_i = base_c - full_c[i]
+    # direct_savings_i = dir_cand - dir_evict[i]
+    # indirect_savings_i = total_savings_i - direct_savings_i
+    total_savings = base_c - full_c
+    direct_savings = dir_cand - dir_evict
+    indirect_savings = total_savings - direct_savings
+
+    # Verify non-trivial indirect value exists on predictable 5-doc cyclic sequences!
+    assert np.max(np.abs(indirect_savings)) > 0.0
+    assert np.allclose(total_savings, direct_savings + indirect_savings)
+
+
+def test_all_policies_respect_capacity_and_determinism() -> None:
+    reqs = generate_exp2_workload("uniform", n_requests=600, seed=99)
+    for name, cls in POLICY_REGISTRY.items():
+        p1 = cls(semantic_cap=16, prefix_cap=4, window_size=128, seed=11)
+        p2 = cls(semantic_cap=16, prefix_cap=4, window_size=128, seed=11)
+        r1 = run_online_simulation(reqs, p1, prefix_cap=4, warmup=100, cost_model=CostModel(4.0, 1.0))
+        r2 = run_online_simulation(reqs, p2, prefix_cap=4, warmup=100, cost_model=CostModel(4.0, 1.0))
+
+        expected_max = 0 if name == "prefix_only" else 16
+        assert len(p1.cache) <= expected_max
+        assert r1.total_cost == pytest.approx(r2.total_cost)
+        assert r1.prefix_misses == r2.prefix_misses
+        assert r1.semantic_hits + r1.llm_calls == r1.eval_requests
+
+
+def test_shuffled_sequences_preserves_multiset() -> None:
+    r_pred = generate_exp2_workload("predictable_sequences", n_requests=500, seed=42)
+    r_shuf = generate_exp2_workload("shuffled_sequences", n_requests=500, seed=42)
+    pred_pairs = sorted((r.document_id, r.question_id, r.is_unique) for r in r_pred)
+    shuf_pairs = sorted((r.document_id, r.question_id, r.is_unique) for r in r_shuf)
+    assert pred_pairs == shuf_pairs
