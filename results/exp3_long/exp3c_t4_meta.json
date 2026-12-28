@@ -1,0 +1,10 @@
+{
+  "n_trials": 60,
+  "avg_power_w": 66.36115124984121,
+  "mean_cold_prefill_sec": 2.956646851897962,
+  "mean_warm_prefill_sec": 0.06451825348034691,
+  "mean_decode_sec": 0.6397245999284118,
+  "mean_calibrated_p_over_r_uniform": 4.409873236967357,
+  "mean_calibrated_p_over_r_predictable": 3.9010743941554997,
+  "mean_optimizer_cpu_ms_verC": 58.241744501674475
+}

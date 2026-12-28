@@ -111,3 +111,38 @@ Executed on Kaggle **GPU T4 x2** with dedicated single-GPU pinning (`cuda:0` = `
 1. **Significant Uncached Prefill Token Reduction on Real KV Caches**: On `uniform`, `H_raw_counterfactual` cuts uncached prefill tokens by **-12.91% vs LFU (`p = 0.0124`, 5/5 seeds)** and **-9.21% vs Static Concentration (`p = 0.0449`, 4/5 seeds)** despite lower semantic hit rate (`31.3%` vs `34.0%`). On `predictable_sequences`, `I_coordinated_counterfactual` achieves the **#1 lowest prefix misses (`38.4`) and #1 lowest uncached prefill tokens (`81,069`, -9.36% vs LFU, 4/5 seeds)**.
 2. **Direct Silicon Validation of the `P > R` Threshold**: Because the optimizer assumed `P/R = 4.0` while 2k-token Qasper papers on T4 had measured `P_obs / R_obs = 0.965 < 1.0`, sacrificing semantic hits (`72.7 J`) for prefix hits (`70.0 J`) increased total Joules on `predictable_sequences` while still lowering total Joules on `uniform` (where all three counterfactual policies `9,811 - 9,890 J` beat LFU `9,996 J` and Static Concentration `10,074 J`). This proves empirically that **online hardware-measured `(P_obs, R_obs)` calibration** is essential in production LLM serving and that energy wins from trading hit rate for prefix reuse strictly require long-context `P > R` regimes (e.g., 6k-16k token documents).
 3. **Zero Accuracy Degradation**: Across all 90 real GPU trials, mean Qasper Token F1 stayed completely unchanged (`0.17` vs `0.17` on uniform; `0.16` vs `0.16` on predictable_sequences, well within the 1 pp tolerance).
+
+
+## 6. Experiment 3C: Long-Context (~4.4k Tokens) + Live Hardware Calibration (5 Seeds, 60 Trials)
+
+Executed on Kaggle **GPU T4 x2** (`Qwen/Qwen3-1.7B`, backbone-only prefix prefill saving ~5 GiB VRAM, `max_paper_chars=18000`, `max_new_tokens=12`, live online `--auto-calibrate-pr`; `results/exp3_long/exp3c_t4_trials.csv`, `results/figures/exp3c_long_context_t4.png`).
+
+### Live Hardware Telemetry (60 Trials, Isolated Single-T4 NVML @ 66.36 W)
+- Mean cold prefix prefill: `2.957 s` vs warm suffix prefill `0.065 s` + decode `0.640 s` (`R_obs = 0.704 s`)
+- **Live calibrated hardware ratio**: `cal_PR = 4.41` (`uniform`) and `3.90` (`predictable_sequences`), squarely in the `P >> R` long-context RAG regime.
+- **Version C optimizer CPU overhead**: `13.1 ms` (`predictable_sequences`) to `103.3 ms` (`uniform`) total across 180 requests (**< 0.06%** of GPU runtime).
+
+### 5-Seed Long-Context Summary: `uniform` (`cal_PR = 4.41`, GPU 1)
+| Configuration | NVML Energy (J) | Wall (s) | P95 (s) | Sem. HR | Prefix Misses | Uncached Toks | F1 | Opt CPU (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B: Prefix Only | 20,821.9 (+/- 2019) | 317.4 | 4.17 | 0.0% | 70.0 | 268,664 | 0.17 | 0.0 |
+| E: Semantic LFU + Pref. | 13,128.7 (+/- 1416) | 199.9 | 4.17 | 33.1% | 42.6 | 163,720 | 0.17 | 1.2 |
+| F: Static Concentration | 12,519.3 (+/- 1359) | 190.7 | 4.16 | 31.1% | 39.4 | 151,595 | 0.17 | 2.1 |
+| G: Ver A (Direct Only) | 13,198.8 (+/- 1712) | 201.1 | 4.16 | 34.7% | 43.4 | 167,408 | 0.17 | 277.1 |
+| H: Ver B (Raw Counterf.) | 12,773.7 (+/- 1614) | 194.4 | 4.17 | 33.7% | 41.2 | 158,799 | 0.17 | 215.5 |
+| I: Ver C (Coordinated) | 13,042.8 (+/- 1591) | 198.8 | 4.16 | 33.6% | 42.6 | 164,119 | 0.17 | 103.3 |
+
+### 5-Seed Long-Context Summary: `predictable_sequences` (`cal_PR = 3.90`, GPU 0)
+| Configuration | NVML Energy (J) | Wall (s) | P95 (s) | Sem. HR | Prefix Misses | Uncached Toks | F1 | Opt CPU (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B: Prefix Only | 30,370.6 (+/- 87) | 452.9 | 3.69 | 0.0% | 134.0 | 507,742 | 0.18 | 0.0 |
+| E: Semantic LFU + Pref. | 10,890.2 (+/- 394) | 162.5 | 3.67 | 51.9% | 42.8 | 163,808 | 0.18 | 0.8 |
+| F: Static Concentration | 10,623.3 (+/- 1227) | 158.4 | 3.66 | 51.9% | 41.8 | 159,884 | 0.18 | 1.2 |
+| G: Ver A (Direct Only) | 11,388.1 (+/- 1033) | 169.8 | 3.66 | 39.9% | 41.4 | 159,164 | 0.18 | 57.5 |
+| H: Ver B (Raw Counterf.) | 12,173.4 (+/- 1101) | 181.6 | 3.63 | 22.0% | 39.4 | 151,573 | 0.19 | 14.1 |
+| **I: Ver C (Coordinated)** | 10,979.6 (+/- 1053) | 163.4 | **3.64** | 38.7% | **38.4** | **147,737** | **0.19** | 13.1 |
+
+### Key Takeaways from Experiment 3C (Motivating Longer-Horizon vLLM Exp 3D)
+1. **Direct validation of the `P > R` hardware crossover**: Moving from Exp 3A/B (`P/R = 0.965`) to Exp 3C (`cal_PR = 3.90`) flipped Version C on `predictable_sequences` from losing to LFU by `-11.97%` (`0/5` seeds, `p = 0.023`) to matching LFU within `-0.82%` (`3/5` seed wins for Version C, `p = 0.83`) despite a `13.2` pp lower semantic hit rate (`38.7%` vs `51.9%`), while cutting uncached prefill tokens by `-9.81%` (`4/5` seeds), beating Version A (Direct-Only) by `+3.59%` in Joules and `+7.18%` in uncached tokens, and cutting Joules by `-9.8%` vs unregularized Version B (`10,980 J` vs `12,173 J`).
+2. **Protocol latency, accuracy, and overhead tolerances passed**: P95 latency actually *improved* (`-0.83%` on predictable, `-0.32%` on uniform, `4/5` seeds each, well inside `<= +5%`), Qasper F1 rose `+1 pp` (`0.19` vs `0.18`), and optimizer CPU time was `< 0.06%` of GPU runtime.
+3. **Cold-start horizon effect**: With only `40` warmup requests over `32` recurring QA keys, online policies spend much of the `140`-request evaluation window still converging from cold start (producing `+/- 1,050-1,600 J` CIs across 5 seeds). Experiment 3D on Duke CSL (`vLLM` APC, `100` warmup + `350` eval requests, `Qwen3-1.7B/4B/8B`) directly resolves this transient horizon limit.

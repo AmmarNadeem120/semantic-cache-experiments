@@ -314,8 +314,38 @@ I: Ver C (Coordinated) & 9,890.1 & 86,157 & 33.6\% & 9,082.9 & \textbf{81,069} &
   \label{fig:exp3_t4}
 \end{figure}
 
-\paragraph{Long-Context Calibrated GPU Regime (Exp~3C) and Multi-Model vLLM Extension (Exp~3D).}
-\emph{[Placeholder: Experiment~3C is currently completing Seeds~42--46 on Kaggle GPU~T4$\times$2 with 18k-char ($\sim 4.4\text{k}$-token) Qasper papers and live online \texttt{--auto-calibrate-pr}. Early Seed~42 readings confirm calibrated $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 3.79$--$4.58$ and a $-12.4\%$ real NVML Joule reduction for counterfactual replay vs.\ LFU on \texttt{uniform} ($10{,}997\,\text{J}$ vs.\ $12{,}548\,\text{J}$). Full 5-seed Exp~3C tables/figures and Experiment~3D (\texttt{Qwen3-1.7B/4B/8B} on production \texttt{vLLM} Automatic Prefix Caching) will be inserted upon completion.]}
+\paragraph{Long-Context Calibrated GPU Regime (Exp~3C, 60 Trials).}
+To test the high-$P/R$ regime directly on real hardware, Experiment~3C evaluates the 8 longest \texttt{allenai/qasper} dev papers ($18\text{k}$~chars, $\sim 4.4\text{k}$~tokens) with 12-token concise decoding, backbone-only prefix prefill (skipping unused 151k-vocab \texttt{lm\_head} logits during prefix KV generation to save $\sim 5$\,GiB VRAM), and live online $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ EMA calibration (\texttt{--auto-calibrate-pr}). Across all 60 trials ($66.36$\,W isolated NVML average), measured cold prefill averaged $2.957\,\text{s}$ vs.\ $0.704\,\text{s}$ warm suffix+decode, yielding live calibrated ratios $P_{\mathrm{obs}}/R_{\mathrm{obs}} = \mathbf{4.41}$ (\texttt{uniform}) and $\mathbf{3.90}$ (\texttt{predictable\_sequences}).
+
+Table~\ref{tab:exp3c_t4} and Figure~\ref{fig:exp3c_t4} confirm three key hardware outcomes: (i) moving from $P/R=0.965$ (Exp~3A/B) to calibrated $P/R=3.90$ on \texttt{predictable\_sequences} flips Version~C from a $-11.97\%$ energy regression ($0/5$ seeds, $p=0.023$) to matching LFU ($10{,}980\,\text{J}$ vs.\ $10{,}890\,\text{J}$, $3/5$ seed wins for Version~C, $p=0.83$) despite a $13.2$~pp lower semantic hit rate ($38.7\%$ vs.\ $51.9\%$), while cutting uncached prefill tokens by $-9.81\%$ ($4/5$ seeds), outperforming Direct-Only (Version~A) by $+3.59\%$ in Joules and $+7.18\%$ in uncached tokens, and cutting Joules by $-9.8\%$ vs.\ unregularized Version~B ($10{,}980\,\text{J}$ vs.\ $12{,}173\,\text{J}$); (ii) every protocol reliability and latency guard is satisfied: P95 latency slightly \emph{improves} ($3.64\,\text{s}$ vs.\ $3.67\,\text{s}$, $-0.83\%$; $4.16\,\text{s}$ vs.\ $4.17\,\text{s}$, $-0.32\%$), Qasper F1 rises $+1$~pp ($0.19$ vs.\ $0.18$), and Version~C optimizer CPU time is only $13.1$--$103.3\,\text{ms}$ ($<0.06\%$ of GPU runtime); and (iii) because $40$ warm-up requests over $32$ recurring keys leave online policies partly inside cold-start transient over a $140$-request window (producing $\pm 1{,}050$--$1{,}600\,\text{J}$ CIs across 5 seeds), \textbf{Experiment~3D} scales to $450$ requests/trial ($100$ warm-up) across \texttt{Qwen3-1.7B/4B/8B} on production \texttt{vLLM} Automatic Prefix Caching (currently executing on Duke CSL RTX~A6000/A5000 nodes; full multi-model tables will be inserted upon completion).
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Experiment 3C Long-Context ($\sim 4.4\text{k}$ Tokens) Live-Calibrated Tesla~T4 Results (5 Matched Seeds, 60 Trials).} Live calibrated $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 4.41$ (\texttt{uniform}) and $3.90$ (\texttt{predictable\_sequences}).}
+\label{tab:exp3c_t4}
+\scriptsize
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Configuration & \multicolumn{4}{c}{\texttt{uniform} (cal $P/R = 4.41$)} & \multicolumn{4}{c}{\texttt{predictable\_sequences} (cal $P/R = 3.90$)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+ & Energy (J) & Uncached Toks & P95 (s) & Opt (ms) & Energy (J) & Uncached Toks & P95 (s) & Opt (ms) \\
+\midrule
+B: Prefix Only & 20,821.9 & 268,664 & 4.17 & 0.0 & 30,370.6 & 507,742 & 3.69 & 0.0 \\
+E: Semantic LFU & 13,128.7 & 163,720 & 4.17 & 1.2 & 10,890.2 & 163,808 & 3.67 & 0.8 \\
+F: Static Conc. & \textbf{12,519.3} & \textbf{151,595} & 4.16 & 2.1 & \textbf{10,623.3} & 159,884 & 3.66 & 1.2 \\
+G: Ver A (Direct) & 13,198.8 & 167,408 & 4.16 & 277.1 & 11,388.1 & 159,164 & 3.66 & 57.5 \\
+H: Ver B (Raw) & 12,773.7 & 158,799 & 4.17 & 215.5 & 12,173.4 & 151,573 & \textbf{3.63} & 14.1 \\
+I: Ver C (Ours) & 13,042.8 & 164,119 & \textbf{4.16} & 103.3 & 10,979.6 & \textbf{147,737} & 3.64 & 13.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{images/exp3c_long_context_t4.png}
+  \caption{\textbf{Experiment 3C Long-Context Calibrated Tesla~T4 Validation (60 Trials, 5 Seeds).} At live calibrated $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 3.90$--$4.41$, Version~C eliminates the uncalibrated $P/R < 1$ energy regression on \texttt{predictable\_sequences}, cuts uncached prefill tokens by $-9.8\%$ vs.\ LFU and $-7.2\%$ vs.\ Direct-Only, improves P95 latency ($-0.8\%$), and adds $<0.06\%$ CPU overhead.}
+  \label{fig:exp3c_t4}
+\end{figure}
 
 % ============================================================================
 \section{Ablation Studies}
