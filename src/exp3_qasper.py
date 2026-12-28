@@ -687,11 +687,17 @@ class HuggingFaceKVBackend:
                 suf_ids = self.tokenizer(suffix_prompt, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
                 uncached_in = prefix_len + int(suf_ids.shape[1])
 
-                pref_out = self.model(input_ids=pref_ids, use_cache=True)
+                # Skip lm_head on long prefix prefill (we only need past_key_values, saving ~5 GiB peak VRAM)
+                backbone = getattr(self.model, "model", None)
+                if backbone is not None:
+                    pref_out = backbone(input_ids=pref_ids, use_cache=True)
+                else:
+                    pref_out = self.model(input_ids=pref_ids, use_cache=True, logits_to_keep=1)
                 past_kv = pref_out.past_key_values
                 if enable_prefix_cache and self.prefix_cap > 0:
                     if len(self._kv_lru) >= self.prefix_cap:
-                        self._kv_lru.popitem(last=False)
+                        evicted_kv = self._kv_lru.popitem(last=False)
+                        del evicted_kv
                     self._kv_lru[query.document_id] = (self._extract_kv_pairs(past_kv), prefix_len)
 
                 out = self.model(input_ids=suf_ids, past_key_values=past_kv, use_cache=True)
@@ -716,6 +722,7 @@ class HuggingFaceKVBackend:
                         break
                     gen_ids.append(tid)
 
+            del past_kv, out
         if torch.cuda.is_available():
             torch.cuda.synchronize(device)
         t_end = time.perf_counter()
