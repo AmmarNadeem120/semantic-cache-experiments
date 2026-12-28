@@ -83,6 +83,7 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=24)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
     parser.add_argument("--output-dir", default="results/exp3_threshold")
+    parser.add_argument("--resume", action="store_true", help="Resume from existing output CSV")
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir)
@@ -104,13 +105,22 @@ def main() -> None:
         print(f"[Exp3F] Exact KV budget: {kv_blocks} blocks @ block_size=16 ({kv_blocks * 16} tokens; doc_tokens={doc_tok_lens})", flush=True)
         backend = VLLMBackend(model_name=args.model, prefix_cap=4, max_new_tokens=args.max_new_tokens, max_model_len=8192, kv_cache_blocks=kv_blocks, block_size=16)
 
-    rows = []
+    rows: list[dict[str, Any]] = []
+    completed: set[tuple[float, int, str]] = set()
+    if args.resume and out_csv.exists():
+        prev_df = pd.read_csv(out_csv)
+        rows = prev_df.to_dict(orient="records")
+        completed = {(round(float(r["sim_threshold"]), 4), int(r["seed"]), str(r["config_id"])) for r in rows}
+        print(f"[Resume] Loaded {len(rows)} completed threshold trials from {out_csv}", flush=True)
     for tau in args.thresholds:
         vstore = VectorSemanticStore(similarity_threshold=tau, use_mock=(args.backend == "mock"), shared_model=shared_emb)
         for seed in args.seeds:
             base_stream = build_qasper_request_stream(papers, n_requests=args.n_requests, workload_mode="uniform", seed=seed)
             stream = inject_adversarial_nearmisses(base_stream, rate=0.50, seed=seed + 999)
             for cfg_id, p_tag in [("E_semantic_lfu", "lfu"), ("I_coordinated_counterfactual", "counterfactual_coordinated")]:
+                if (round(float(tau), 4), int(seed), cfg_id) in completed:
+                    print(f"[Exp3F tau={tau:.2f} seed={seed} {cfg_id}] Skipping completed", flush=True)
+                    continue
                 row = run_exp3_config(
                     config_id=cfg_id,
                     policy_tag=p_tag,

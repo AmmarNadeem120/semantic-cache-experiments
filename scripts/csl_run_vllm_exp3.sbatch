@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:a6000:1
 #SBATCH --cpus-per-task=6
 #SBATCH --mem=40G
-#SBATCH --time=06:00:00
+#SBATCH --time=18:00:00
 #SBATCH --output=logs/csl_vllm_%j.out
 #SBATCH --error=logs/csl_vllm_%j.err
 

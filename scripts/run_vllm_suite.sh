@@ -44,7 +44,7 @@ for MODEL in "${MODELS[@]}"; do
       --auto-calibrate-pr \
       --vllm-auto-kv-blocks \
       --vllm-max-model-len 8192 \
-      --configs A B D E F G H I \
+      --configs A B D E F G H I --resume \
       --seeds 42 43 44 45 46 \
       --output-dir "$MODEL_DIR" \
       2>&1 | tee "$MODEL_DIR/vllm_${WL}.log"

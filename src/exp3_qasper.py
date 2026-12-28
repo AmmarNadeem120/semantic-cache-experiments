@@ -1189,6 +1189,7 @@ def main() -> None:
     parser.add_argument("--configs", nargs="+", default=None, help="Optional subset of config_id prefixes, e.g. B E F G H I")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--output-dir", default="results/exp3")
+    parser.add_argument("--resume", action="store_true", help="Resume from existing output CSV, skipping already-completed (seed, config_id) trials")
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir)
@@ -1239,7 +1240,13 @@ def main() -> None:
         vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens, device_index=args.device_index)
 
-    all_rows = []
+    all_rows: list[dict[str, Any]] = []
+    completed: set[tuple[int, str]] = set()
+    if args.resume and out_csv.exists():
+        prev_df = pd.read_csv(out_csv)
+        all_rows = prev_df.to_dict(orient="records")
+        completed = {(int(r["seed"]), str(r["config_id"])) for r in all_rows}
+        print(f"[Resume] Loaded {len(all_rows)} completed trials from {out_csv}", flush=True)
     for seed in args.seeds:
         stream = build_qasper_request_stream(
             papers=papers,
@@ -1252,6 +1259,9 @@ def main() -> None:
             wanted = set(args.configs)
             active_cfgs = [c for c in EXP3_CONFIGS if c[0] in wanted or c[0].split("_")[0] in wanted]
         for cfg_id, p_tag, en_sem, en_pref in active_cfgs:
+            if (int(seed), cfg_id) in completed:
+                print(f"[Exp3 wl={args.workload} seed={seed}] Skipping completed {cfg_id}", flush=True)
+                continue
             print(f"[Exp3 wl={args.workload} seed={seed}] Running {cfg_id} ({args.backend})...", flush=True)
             row = run_exp3_config(
                 config_id=cfg_id,

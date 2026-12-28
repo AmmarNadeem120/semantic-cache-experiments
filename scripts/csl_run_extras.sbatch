@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:a6000:1
 #SBATCH --cpus-per-task=6
 #SBATCH --mem=40G
-#SBATCH --time=06:00:00
+#SBATCH --time=18:00:00
 #SBATCH --output=logs/csl_extras_%j.out
 #SBATCH --error=logs/csl_extras_%j.err
 
@@ -36,7 +36,7 @@ for WL in uniform predictable_sequences; do
     --n-requests 600 --warmup 150 \
     --max-paper-chars 26000 --max-new-tokens 48 \
     --sim-threshold 0.90 \
-    --seeds 42 43 44 45 46 \
+    --seeds 42 43 44 45 46 --resume \
     --output-dir "$OUT_ROOT/concurrent"
 done
 
@@ -54,7 +54,7 @@ for WL in uniform predictable_sequences; do
     --auto-calibrate-pr --vllm-auto-kv-blocks \
     --vllm-max-model-len 8192 \
     --configs B E F G H I \
-    --seeds 42 43 44 45 46 \
+    --seeds 42 43 44 45 46 --resume \
     --output-dir "$OUT_ROOT/narrativeqa"
 done
 
@@ -65,7 +65,7 @@ python3 -u -m src.exp3_threshold_sensitivity \
   --thresholds 0.82 0.86 0.90 0.92 0.94 0.96 \
   --n-requests 400 --warmup 100 \
   --max-paper-chars 26000 --max-new-tokens 48 \
-  --seeds 42 43 44 45 46 \
+  --seeds 42 43 44 45 46 --resume \
   --output-dir "$OUT_ROOT/threshold"
 
 
@@ -80,7 +80,7 @@ python3 -u -m src.exp3_qasper \
   --sim-threshold 0.90 \
   --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
   --configs E F G H I \
-  --seeds 42 43 44 45 46 \
+  --seeds 42 43 44 45 46 --resume \
   --output-dir "$OUT_ROOT/calib_ablation_uncal"
 
 python3 -u -m src.exp3_qasper \
@@ -93,7 +93,7 @@ python3 -u -m src.exp3_qasper \
   --sim-threshold 0.90 \
   --auto-calibrate-pr --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
   --configs E F G H I \
-  --seeds 42 43 44 45 46 \
+  --seeds 42 43 44 45 46 --resume \
   --output-dir "$OUT_ROOT/calib_ablation_livecal"
 
 echo "=== All 4 extra robustness suites completed cleanly: $OUT_ROOT ==="

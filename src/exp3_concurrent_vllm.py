@@ -296,6 +296,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8017)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
     parser.add_argument("--output-dir", default="results/exp3_concurrent")
+    parser.add_argument("--resume", action="store_true", help="Resume from existing output CSV")
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir)
@@ -340,13 +341,22 @@ def main() -> None:
         wait_for_vllm_health(base_url, proc=srv_proc)
         print(f"[Exp3E] vLLM server healthy at {base_url}", flush=True)
 
-    rows = []
-    epoch = 1
+    rows: list[dict[str, Any]] = []
+    completed: set[tuple[int, int, str]] = set()
+    if args.resume and out_csv.exists():
+        prev_df = pd.read_csv(out_csv)
+        rows = prev_df.to_dict(orient="records")
+        completed = {(int(r["concurrency"]), int(r["seed"]), str(r["config_id"])) for r in rows}
+        print(f"[Resume] Loaded {len(rows)} completed concurrent trials from {out_csv}", flush=True)
+    epoch = len(rows) + 1
     try:
         for conc in args.concurrencies:
             for seed in args.seeds:
                 stream = build_qasper_request_stream(papers, n_requests=args.n_requests, workload_mode=args.workload, seed=seed)
                 for cfg_id, p_tag, en_sem, en_pref in CONCURRENT_CONFIGS:
+                    if (int(conc), int(seed), cfg_id) in completed:
+                        print(f"[Exp3E C={conc} wl={args.workload} seed={seed}] Skipping completed {cfg_id}", flush=True)
+                        continue
                     print(f"[Exp3E C={conc} wl={args.workload} seed={seed}] Running {cfg_id}...", flush=True)
                     row = asyncio.run(
                         run_concurrent_trial(

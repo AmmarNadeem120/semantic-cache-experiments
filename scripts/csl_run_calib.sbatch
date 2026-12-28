@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:a5000:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
-#SBATCH --time=01:30:00
+#SBATCH --time=08:00:00
 #SBATCH --output=logs/csl_calib_%j.out
 #SBATCH --error=logs/csl_calib_%j.err
 
@@ -32,7 +32,7 @@ python3 -u -m src.exp3_qasper \
   --max-paper-chars 6000 --max-new-tokens 128 \
   --sim-threshold 0.90 \
   --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
-  --configs E F G H I \
+  --configs E F G H I --resume \
   --seeds 42 43 44 45 46 \
   --output-dir "$OUT_ROOT/calib_ablation_uncal"
 
@@ -46,7 +46,7 @@ python3 -u -m src.exp3_qasper \
   --max-paper-chars 6000 --max-new-tokens 128 \
   --sim-threshold 0.90 \
   --auto-calibrate-pr --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
-  --configs E F G H I \
+  --configs E F G H I --resume \
   --seeds 42 43 44 45 46 \
   --output-dir "$OUT_ROOT/calib_ablation_livecal"
 
