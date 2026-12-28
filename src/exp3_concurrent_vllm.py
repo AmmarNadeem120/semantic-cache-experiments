@@ -264,9 +264,11 @@ async def run_concurrent_trial(
     }
 
 
-def wait_for_vllm_health(base_url: str, timeout_sec: float = 240.0) -> None:
+def wait_for_vllm_health(base_url: str, proc: subprocess.Popen | None = None, timeout_sec: float = 360.0) -> None:
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < timeout_sec:
+        if proc is not None and proc.poll() is not None:
+            raise RuntimeError(f"vLLM server exited early with code {proc.returncode}; inspect vllm_server_*.log.")
         try:
             with urllib.request.urlopen(f"{base_url}/health", timeout=3.0) as r:
                 if r.status == 200:
@@ -310,7 +312,7 @@ def main() -> None:
         avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
         blocks_per_doc = (avg_toks + 15) // 16
         # Reserve enough blocks for prefix_cap cached papers + concurrent active suffixes
-        kv_blocks = int(blocks_per_doc * args.prefix_cap + max(128, int(0.5 * blocks_per_doc)))
+        kv_blocks = int(blocks_per_doc * args.prefix_cap + max(64, int(0.25 * blocks_per_doc)))
         base_url = f"http://127.0.0.1:{args.port}"
         srv_cmd = [
             sys.executable, "-m", "vllm.entrypoints.openai.api_server",
@@ -318,14 +320,15 @@ def main() -> None:
             "--host", "127.0.0.1",
             "--port", str(args.port),
             "--enable-prefix-caching",
-            "--max-model-len", "8192",
+            "--max-model-len", "6144",
+            "--gpu-memory-utilization", "0.88",
             "--num-gpu-blocks-override", str(kv_blocks),
             "--trust-remote-code",
         ]
         print(f"[Exp3E] Launching vLLM server ({kv_blocks} KV blocks): {' '.join(srv_cmd)}", flush=True)
         srv_log = open(out_dir / f"vllm_server_{args.workload}.log", "w", encoding="utf-8")
         srv_proc = subprocess.Popen(srv_cmd, stdout=srv_log, stderr=subprocess.STDOUT)
-        wait_for_vllm_health(base_url)
+        wait_for_vllm_health(base_url, proc=srv_proc)
         print(f"[Exp3E] vLLM server healthy at {base_url}", flush=True)
 
     rows = []

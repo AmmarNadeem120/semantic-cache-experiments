@@ -99,7 +99,7 @@ def main() -> None:
         shared_emb = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device="cpu")
         avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
         kv_blocks = int(((avg_toks + 15) // 16) * 4 + 96)
-        backend = VLLMBackend(model_name=args.model, prefix_cap=4, max_new_tokens=args.max_new_tokens, kv_cache_blocks=kv_blocks)
+        backend = VLLMBackend(model_name=args.model, prefix_cap=4, max_new_tokens=args.max_new_tokens, max_model_len=6144, kv_cache_blocks=kv_blocks)
 
     rows = []
     for tau in args.thresholds:

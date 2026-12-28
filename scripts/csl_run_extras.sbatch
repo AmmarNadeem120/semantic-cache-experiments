@@ -21,6 +21,7 @@ export TOKENIZERS_PARALLELISM=false
 export VLLM_ATTENTION_BACKEND=FLASH_ATTN
 export VLLM_USE_FLASHINFER_SAMPLER=0
 export FLASHINFER_WORKSPACE_BASE="/tmp/flashinfer-$USER"
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 echo "=== [1/3] Concurrent Multi-User vLLM Continuous Batching (C=4, 8 on Qwen3-4B) ==="
 python3 -u -m src.exp3_concurrent_vllm \
@@ -29,7 +30,7 @@ python3 -u -m src.exp3_concurrent_vllm \
   --workload uniform \
   --concurrencies 4 8 \
   --n-requests 400 --warmup 80 \
-  --max-paper-chars 24000 --max-new-tokens 24 \
+  --max-paper-chars 18000 --max-new-tokens 24 \
   --sim-threshold 0.90 \
   --seeds 42 43 44 \
   --output-dir results/exp3_vllm_csl/concurrent
@@ -40,7 +41,7 @@ python3 -u -m src.exp3_concurrent_vllm \
   --workload predictable_sequences \
   --concurrencies 4 8 \
   --n-requests 400 --warmup 80 \
-  --max-paper-chars 24000 --max-new-tokens 24 \
+  --max-paper-chars 18000 --max-new-tokens 24 \
   --sim-threshold 0.90 \
   --seeds 42 43 44 \
   --output-dir results/exp3_vllm_csl/concurrent
@@ -54,9 +55,9 @@ for WL in uniform predictable_sequences; do
     --workload "$WL" \
     --n-requests 400 --warmup 80 \
     --n-docs 8 --semantic-cap 16 --prefix-cap 4 \
-    --max-paper-chars 24000 --max-new-tokens 24 \
+    --max-paper-chars 18000 --max-new-tokens 24 \
     --prefer-longest --sim-threshold 0.90 \
-    --auto-calibrate-pr --vllm-auto-kv-blocks \
+    --auto-calibrate-pr --vllm-auto-kv-blocks --vllm-max-model-len 6144 \
     --configs B E F G H I \
     --seeds 42 43 44 45 46 \
     --output-dir results/exp3_vllm_csl/narrativeqa
@@ -68,7 +69,7 @@ python3 -u -m src.exp3_threshold_sensitivity \
   --model Qwen/Qwen3-4B \
   --thresholds 0.82 0.86 0.90 0.92 0.94 0.96 \
   --n-requests 300 --warmup 60 \
-  --max-paper-chars 20000 --max-new-tokens 24 \
+  --max-paper-chars 16000 --max-new-tokens 24 \
   --seeds 42 43 44 \
   --output-dir results/exp3_vllm_csl/threshold
 
