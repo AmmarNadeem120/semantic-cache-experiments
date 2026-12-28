@@ -201,3 +201,38 @@ def test_exp3_unique_queries_no_template_collisions() -> None:
             for j in range(i + 1, len(vecs)):
                 sim = float(np.dot(vecs[i], vecs[j]))
                 assert sim < 0.80, f"Unexpected unique-query collision on doc {d}: sim={sim:.3f}"
+
+
+def test_exp3_concurrent_and_threshold_mock() -> None:
+    import asyncio
+    from src.exp3_concurrent_vllm import run_concurrent_trial
+    from src.exp3_qasper import VectorSemanticStore, build_qasper_request_stream, make_synthetic_qasper_papers
+    from src.exp3_threshold_sensitivity import inject_adversarial_nearmisses
+
+    papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+    stream = build_qasper_request_stream(papers, n_requests=90, workload_mode="uniform", seed=11)
+    adv_stream = inject_adversarial_nearmisses(stream, rate=0.5, seed=99)
+    assert len(adv_stream) == len(stream)
+    assert any(q.question_id == -2 for q in adv_stream)
+
+    vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+    res = asyncio.run(
+        run_concurrent_trial(
+            config_id="I_coordinated_async",
+            policy_tag="counterfactual_coordinated",
+            enable_semantic=True,
+            enable_prefix=True,
+            stream=stream,
+            vector_store=vstore,
+            concurrency=4,
+            backend_mode="mock",
+            base_url="",
+            model_name="mock",
+            run_epoch=1,
+            warmup=30,
+            seed=11,
+        )
+    )
+    assert res["eval_requests"] == 60
+    assert res["concurrency"] == 4
+    assert res["throughput_rps"] > 0

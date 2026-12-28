@@ -268,6 +268,58 @@ def extract_qasper_papers(
     raise RuntimeError("Failed to load allenai/qasper via all 3 tiers: " + " | ".join(errors))
 
 
+
+def extract_narrativeqa_documents(
+    max_docs: int = 8,
+    min_questions_per_doc: int = 4,
+    max_paper_chars: int = 24000,
+    split: str = "validation",
+    prefer_longest: bool = True,
+) -> list[dict[str, Any]]:
+    """Load real NarrativeQA stories/scripts with >= min_questions_per_doc real human QA pairs per document."""
+    from datasets import load_dataset  # type: ignore
+
+    ds = load_dataset("deepmind/narrativeqa", split=split)
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in ds:
+        doc = row.get("document", {}) or {}
+        doc_id = str(doc.get("id", ""))
+        if not doc_id:
+            continue
+        if doc_id not in grouped:
+            # Prefer full document text when present and long enough; fall back to summary+text
+            raw_text = (doc.get("text") or "").strip()
+            summary_obj = doc.get("summary") or {}
+            title = str(summary_obj.get("title") or doc_id)
+            summary_txt = str(summary_obj.get("text") or "").strip()
+            body = f"Title: {title}\nSummary: {summary_txt}\n\nStory:\n{raw_text}" if raw_text else f"Title: {title}\n{summary_txt}"
+            body = body[:max_paper_chars]
+            if len(body) < 4000:
+                continue
+            grouped[doc_id] = {"paper_id": doc_id, "title": title, "paper_text": body, "qas": [], "_seen_q": set()}
+        q_txt = str((row.get("question") or {}).get("text") or "").strip()
+        ans_list = [str(a.get("text") or "").strip() for a in (row.get("answers") or []) if (a.get("text") or "").strip()]
+        if q_txt and ans_list and q_txt not in grouped[doc_id]["_seen_q"]:
+            grouped[doc_id]["_seen_q"].add(q_txt)
+            grouped[doc_id]["qas"].append({"question": q_txt, "answers": ans_list})
+        # Stop scanning once we have plenty of rich candidate documents
+        ready = [v for v in grouped.values() if len(v["qas"]) >= max(min_questions_per_doc, 8)]
+        if len(ready) >= max_docs * 3:
+            break
+
+    docs = [
+        {"paper_id": v["paper_id"], "title": v["title"], "paper_text": v["paper_text"], "qas": v["qas"]}
+        for v in grouped.values()
+        if len(v["qas"]) >= min_questions_per_doc
+    ]
+    if prefer_longest:
+        docs.sort(key=lambda d: (len(d["paper_text"]), len(d["qas"])), reverse=True)
+    docs = docs[:max_docs]
+    if len(docs) < max_docs:
+        raise RuntimeError(f"NarrativeQA returned only {len(docs)} valid documents (needed {max_docs}).")
+    print(f"[NarrativeQA] Loaded {len(docs)} multi-QA documents (QAs/doc={[len(d['qas']) for d in docs]}).", flush=True)
+    return docs
+
 def make_synthetic_qasper_papers(n_docs: int = 8, q_per_doc: int = 5) -> list[dict[str, Any]]:
     topics = [
         "Transformer Prefix Quantization",
@@ -1087,6 +1139,7 @@ def run_exp3_config(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Experiment 3: Real LLM inference validation (Qasper + Qwen3).")
     parser.add_argument("--backend", choices=["mock", "hf_kv", "vllm"], default="mock")
+    parser.add_argument("--dataset", choices=["qasper", "narrativeqa"], default="qasper")
     parser.add_argument("--sim-threshold", type=float, default=0.90, help="Cosine threshold for semantic cache hit")
     parser.add_argument("--vllm-gpu-mem", type=float, default=0.85, help="vLLM gpu_memory_utilization")
     parser.add_argument("--vllm-max-model-len", type=int, default=8192, help="vLLM max_model_len")
@@ -1112,15 +1165,19 @@ def main() -> None:
 
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_csv = out_dir / f"exp3_{args.backend}_{args.workload}.csv"
+    ds_prefix = "" if args.dataset == "qasper" else f"{args.dataset}_"
+    out_csv = out_dir / f"exp3_{ds_prefix}{args.backend}_{args.workload}.csv"
 
     if args.backend == "mock":
         papers = make_synthetic_qasper_papers(n_docs=args.n_docs)
         backend: InferenceBackend = MockInferenceBackend(prefix_cap=args.prefix_cap)
         vec_store = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
     elif args.backend == "vllm":
-        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
-        print("[Qasper] Paper char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
+        if args.dataset == "narrativeqa":
+            papers = extract_narrativeqa_documents(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        else:
+            papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        print(f"[{args.dataset}] Document char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
         vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         kv_blocks = args.vllm_kv_blocks
         if kv_blocks is None and args.vllm_auto_kv_blocks:
@@ -1138,8 +1195,11 @@ def main() -> None:
             kv_cache_blocks=kv_blocks,
         )
     else:
-        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
-        print("[Qasper] Paper char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
+        if args.dataset == "narrativeqa":
+            papers = extract_narrativeqa_documents(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        else:
+            papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        print(f"[{args.dataset}] Document char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
         vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens, device_index=args.device_index)
 
@@ -1177,6 +1237,7 @@ def main() -> None:
             row["backend"] = args.backend
             row["model"] = args.model
             row["workload"] = args.workload
+            row["dataset"] = args.dataset
             all_rows.append(row)
             # Save incremental checkpoint after every config so no GPU time is ever lost!
             pd.DataFrame(all_rows).to_csv(out_csv, index=False)
