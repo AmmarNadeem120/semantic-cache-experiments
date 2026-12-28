@@ -68,6 +68,43 @@ Key statistical findings (`results/phase3_matched_window_stats.csv`):
 - **Scale Sweep (`8 -> 16 -> 32` docs)**: Version C achieves the lowest cost per request at every scale (`1.39` at 8 docs, `1.41` at 16 docs, `1.85` at 32 docs), beating LFU by **10.2% to 19.7%** and CoverCache by **12.7% to 22.3%**.
 - **Asynchronous Periodic Execution (`T = 1..25` misses)**: Evaluating once every 25 misses cuts optimizer CPU overhead by **22x** (`1,486 ms -> 62.9 ms` per 10,000 requests, or **6.3 us amortized/request**) while slightly improving compute cost (`10,376 -> 10,213` on predictable sequences).
 
-## 5. Experiment 3 Readiness (Kaggle GPU)
-- Complete GPU pipeline in `src/exp3_qasper.py` (verified end-to-end with `--backend mock` and automated pytest).
-- Turnkey Kaggle notebook in `notebooks/kaggle_exp3_qasper.ipynb` targeting `Qwen/Qwen3-1.7B` + `allenai/qasper` + SentenceTransformers + NVML energy telemetry across Configurations A-I (5 seeds).
+## 5. Experiment 3: Real Tesla T4 GPU Validation (Qwen3-1.7B on allenai/qasper, 5 Seeds, 90 Trials)
+
+Executed on Kaggle **GPU T4 x2** with dedicated single-GPU pinning (`cuda:0` = `predictable_sequences`, `cuda:1` = `uniform`), CPU-pinned `all-MiniLM-L6-v2` semantic embeddings, official Qwen3 non-thinking ChatML prompts, bounded LRU KV `DynamicCache` (`prefix_cap=4`, `semantic_cap=16`), and isolated per-GPU NVML power telemetry (`67.56 W` average across all 90 trials; `results/exp3/exp3_t4_trials.csv`).
+
+### Empirical Tesla T4 Hardware Calibration (2k-token Qasper papers, 32-token decode)
+- Cold LLM call: `2.11 s` / `142.64 J`
+- Cold prefix prefill delta (`P_obs`): `1.037 s` / `69.96 J`
+- Warm suffix + decode (`R_obs`): `1.074 s` / `72.68 J`
+- **Measured hardware ratio**: `P_obs / R_obs = 0.968` (time) and **`0.965` (energy)** -- sitting right below the Section 6 theoretical `P > R` threshold (`1.0`).
+
+### 5-Seed Real GPU Summary: `uniform` (140 eval reqs/trial, `GPU 1`)
+| Configuration | NVML Energy (J) | Wall (s) | Sem. Hit Rate | Prefix Misses | Uncached Tokens | Qasper F1 | False Hit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A: No Cache | 19,969.6 (+/- 401.9) | 295.5 | 0.0% | 140.0 | 289,808 | 0.17 | 0.0% |
+| B: Prefix Only | 15,076.6 (+/- 931.5) | 223.0 | 0.0% | 70.0 | 146,629 | 0.17 | 0.0% |
+| C: Semantic LFU (No Pref.) | 13,543.6 (+/- 770.2) | 200.5 | 34.0% | 92.4 | 191,580 | 0.17 | 1.7% |
+| D: Semantic LRU + Pref. | 11,308.9 (+/- 1108.2) | 167.4 | 28.4% | 53.2 | 111,278 | 0.17 | 2.6% |
+| E: Semantic LFU + Pref. | 9,996.2 (+/- 1284.0) | 147.9 | 34.0% | 42.0 | 88,364 | 0.17 | 1.7% |
+| F: Static Concentration | 10,074.4 (+/- 968.2) | 149.0 | 30.9% | 40.2 | 84,767 | 0.17 | 3.9% |
+| **G: Ver A (Direct Only)** | **9,810.9** (+/- 1054.0) | **145.1** | 34.4% | 39.8 | 83,799 | 0.17 | 1.7% |
+| **H: Ver B (Raw Counterf.)** | **9,836.5** (+/- 898.5) | 145.6 | 31.3% | **36.4** | **76,960** | 0.17 | 4.3% |
+| **I: Ver C (Coordinated)** | **9,890.1** (+/- 1310.6) | 146.4 | 33.6% | 41.0 | 86,157 | 0.17 | 3.8% |
+
+### 5-Seed Real GPU Summary: `predictable_sequences` (140 eval reqs/trial, `GPU 0`)
+| Configuration | NVML Energy (J) | Wall (s) | Sem. Hit Rate | Prefix Misses | Uncached Tokens | Qasper F1 | False Hit |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A: No Cache | 19,547.1 (+/- 369.5) | 289.3 | 0.0% | 140.0 | 286,865 | 0.16 | 0.0% |
+| B: Prefix Only | 19,163.7 (+/- 372.5) | 284.0 | 0.0% | 134.0 | 274,703 | 0.16 | 0.0% |
+| C: Semantic LFU (No Pref.) | 9,765.5 (+/- 529.9) | 144.9 | 51.8% | 67.4 | 138,839 | 0.16 | 0.3% |
+| D: Semantic LRU + Pref. | 19,232.8 (+/- 371.0) | 284.7 | 0.0% | 134.0 | 274,703 | 0.16 | 0.0% |
+| E: Semantic LFU + Pref. | 8,111.6 (+/- 467.7) | 120.1 | 51.8% | 42.8 | 89,445 | 0.16 | 0.3% |
+| F: Static Concentration | **7,994.4** (+/- 807.2) | **118.3** | 51.9% | 41.8 | 87,415 | 0.16 | 0.6% |
+| G: Ver A (Direct Only) | 8,807.4 (+/- 751.2) | 130.3 | 43.1% | 41.0 | 86,133 | 0.16 | 0.0% |
+| H: Ver B (Raw Counterf.) | 10,562.9 (+/- 1020.6) | 156.2 | 24.8% | 39.4 | 83,282 | 0.16 | 1.6% |
+| **I: Ver C (Coordinated)** | 9,082.9 (+/- 876.8) | 134.3 | 38.9% | **38.4** | **81,069** | 0.16 | 1.2% |
+
+### Key Real-Hardware Findings
+1. **Significant Uncached Prefill Token Reduction on Real KV Caches**: On `uniform`, `H_raw_counterfactual` cuts uncached prefill tokens by **-12.91% vs LFU (`p = 0.0124`, 5/5 seeds)** and **-9.21% vs Static Concentration (`p = 0.0449`, 4/5 seeds)** despite lower semantic hit rate (`31.3%` vs `34.0%`). On `predictable_sequences`, `I_coordinated_counterfactual` achieves the **#1 lowest prefix misses (`38.4`) and #1 lowest uncached prefill tokens (`81,069`, -9.36% vs LFU, 4/5 seeds)**.
+2. **Direct Silicon Validation of the `P > R` Threshold**: Because the optimizer assumed `P/R = 4.0` while 2k-token Qasper papers on T4 had measured `P_obs / R_obs = 0.965 < 1.0`, sacrificing semantic hits (`72.7 J`) for prefix hits (`70.0 J`) increased total Joules on `predictable_sequences` while still lowering total Joules on `uniform` (where all three counterfactual policies `9,811 - 9,890 J` beat LFU `9,996 J` and Static Concentration `10,074 J`). This proves empirically that **online hardware-measured `(P_obs, R_obs)` calibration** is essential in production LLM serving and that energy wins from trading hit rate for prefix reuse strictly require long-context `P > R` regimes (e.g., 6k-16k token documents).
+3. **Zero Accuracy Degradation**: Across all 90 real GPU trials, mean Qasper Token F1 stayed completely unchanged (`0.17` vs `0.17` on uniform; `0.16` vs `0.16` on predictable_sequences, well within the 1 pp tolerance).

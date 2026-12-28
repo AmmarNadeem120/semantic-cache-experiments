@@ -1,0 +1,13 @@
+{
+  "hardware_calibration": {
+    "mean_cold_call_sec": 2.110857142857143,
+    "mean_cold_call_j": 142.6402857142857,
+    "empirical_P_sec": 1.0369761904761903,
+    "empirical_R_sec": 1.0738809523809525,
+    "empirical_P_over_R_time": 0.9682268465341333,
+    "empirical_P_joules": 69.95884798534799,
+    "empirical_R_joules": 72.68143772893772,
+    "empirical_P_over_R_energy": 0.9648995378472514,
+    "avg_t4_power_w": 67.55876042805855
+  }
+}

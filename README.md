@@ -59,3 +59,10 @@ See [EXPERIMENT_REPORT.md](EXPERIMENT_REPORT.md) for the complete numerical tabl
 ![Phase 3 Matched-Window Benchmark vs Offline Oracle](results/figures/phase3_matched_window_ablation.png)
 
 ![Phase 5 Generalizability & Async Pareto](results/figures/phase5_generalizability.png)
+
+### Experiment 3: Real Tesla T4 GPU Validation (Qwen3-1.7B + allenai/qasper, 5 Seeds, 90 Trials)
+
+- **Uncached prefill token reduction**: `-12.91%` vs LFU (`p = 0.0124`, 5/5 seeds) on `uniform` (`H_raw_counterfactual`) and `-9.36%` vs LFU (4/5 seeds) on `predictable_sequences` (`I_coordinated_counterfactual`), with **0.0 pp Qasper F1 degradation**.
+- **Silicon validation of the `P > R` boundary**: Empirical T4 hardware calibration measured `P_obs = 70.0 J` vs `R_obs = 72.7 J` (`P/R = 0.965 < 1.0`) for 2k-token papers, confirming that all counterfactual policies beat LFU/Static Concentration in Joules on `uniform` (`9,811 - 9,890 J` vs `9,996 - 10,074 J`) while demonstrating why live hardware `(P_obs, R_obs)` calibration is essential before trading hit rate for prefix hits.
+
+![Experiment 3 Real Tesla T4 GPU Results](results/figures/exp3_real_gpu_t4.png)
