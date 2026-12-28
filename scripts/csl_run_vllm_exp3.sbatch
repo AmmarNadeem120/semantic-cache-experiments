@@ -10,13 +10,20 @@
 
 # If no A6000 is free, submit with:
 #   sbatch --gres=gpu:a5000:1 scripts/csl_run_vllm_exp3.sbatch
-# (A5000 24GB comfortably runs Qwen3-1.7B, Qwen3-4B, and Qwen3-8B in BF16/FP16 with --vllm-auto-kv-blocks!)
 
 set -euo pipefail
 mkdir -p logs
 
+# Load modern CUDA 12.9 toolkit (avoids legacy /auto/pkg/local/bin/nvcc errors)
+module load cuda/cuda-12.9 2>/dev/null || true
+
 source "$HOME/.venvs/semcache/bin/activate"
 export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
 export TOKENIZERS_PARALLELISM=false
+
+# Use precompiled FlashAttention-2 + native vLLM/PyTorch sampler (skips FlashInfer nvcc/ninja JIT entirely)
+export VLLM_ATTENTION_BACKEND=FLASH_ATTN
+export VLLM_USE_FLASHINFER_SAMPLER=0
+export FLASHINFER_WORKSPACE_BASE="/tmp/flashinfer-$USER"
 
 bash scripts/run_vllm_suite.sh results/exp3_vllm_csl
