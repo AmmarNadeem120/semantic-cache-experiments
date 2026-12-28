@@ -910,7 +910,7 @@ class VLLMBackend:
     def reset_prefix_cache(self) -> None:
         # Incrementing epoch salt guarantees zero KV block carryover between configurations/seeds
         self._reset_epoch += 1
-        self._shadow_lru.clear()
+        self._shadow_lru.reset()
         if hasattr(self.llm, "reset_prefix_cache"):
             try:
                 self.llm.reset_prefix_cache()

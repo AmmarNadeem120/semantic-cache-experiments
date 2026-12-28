@@ -63,6 +63,9 @@ class PrefixCacheLRU:
     def reset(self) -> None:
         self._items.clear()
 
+    def clear(self) -> None:
+        self._items.clear()
+
     def contains(self, doc_id: int) -> bool:
         return doc_id in self._items
 

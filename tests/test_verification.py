@@ -236,3 +236,36 @@ def test_exp3_concurrent_and_threshold_mock() -> None:
     assert res["eval_requests"] == 60
     assert res["concurrency"] == 4
     assert res["throughput_rps"] > 0
+
+
+def test_vllm_backend_reset_and_generate_stub() -> None:
+    from types import SimpleNamespace
+    from src.exp3_qasper import QasperQuery, VLLMBackend
+    from src.models import PrefixCacheLRU
+
+    # Exercise VLLMBackend methods without requiring CUDA/vLLM installed locally
+    be = VLLMBackend.__new__(VLLMBackend)
+    be.model_name = "stub"
+    be.prefix_cap = 4
+    be.max_new_tokens = 16
+    be.SamplingParams = lambda **kw: kw
+    be._reset_epoch = 0
+    be._call_seq = 0
+    be._shadow_lru = PrefixCacheLRU(4)
+
+    class StubLLM:
+        def reset_prefix_cache(self) -> None:
+            pass
+
+        def generate(self, prompts, sp, use_tqdm=False):
+            comp = SimpleNamespace(text="<think>x</think>42", token_ids=[1, 2])
+            return [SimpleNamespace(outputs=[comp], prompt_token_ids=list(range(2000)), num_cached_tokens=1900, metrics=None)]
+
+    be.llm = StubLLM()
+    be.reset_prefix_cache()
+    q = QasperQuery(0, 0, "p0", "Paper text", 0, 0, "What is X?", ["42"], False, False, 2000)
+    out = be.generate(q, enable_prefix_cache=True)
+    assert out.answer_text == "42"
+    assert out.prefix_hit is True
+    assert out.cached_input_tokens == 1900
+    assert out.uncached_input_tokens == 100
