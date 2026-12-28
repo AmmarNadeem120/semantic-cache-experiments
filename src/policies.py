@@ -568,7 +568,8 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
             return False
 
         # 4. Split-window recency consistency guard
-        if self.require_recent_nonharm and size >= 256:
+        min_recent_size = min(256, max(64, self.window_size // 2))
+        if self.require_recent_nonharm and size >= min_recent_size:
             half = size // 2
             buf_len = r_docs.shape[0]
             recent_start = (start_idx + (size - half)) % buf_len

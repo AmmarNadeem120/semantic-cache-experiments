@@ -177,3 +177,27 @@ def test_exp3_mock_pipeline_end_to_end() -> None:
     assert res_coord["eval_requests"] == 80
     assert res_coord["mean_f1"] > 0.9
     assert res_coord["false_cache_reuse_rate_pct"] < 5.0
+
+
+def test_exp3_unique_queries_no_template_collisions() -> None:
+    from src.exp3_qasper import (
+        VectorSemanticStore,
+        build_qasper_request_stream,
+        make_synthetic_qasper_papers,
+    )
+
+    papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+    stream = build_qasper_request_stream(papers, n_requests=240, workload_mode="uniform", seed=42)
+    vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+    by_doc: dict[int, list[str]] = {}
+    for q in stream:
+        if q.is_unique:
+            by_doc.setdefault(q.document_id, []).append(q.question_text)
+    for d, texts in by_doc.items():
+        # All unique queries on the same document must have distinct text and low pairwise cosine similarity
+        assert len(texts) == len(set(texts)), f"Duplicate unique query text on doc {d}"
+        vecs = [vstore.encode(t) for t in texts]
+        for i in range(len(vecs)):
+            for j in range(i + 1, len(vecs)):
+                sim = float(np.dot(vecs[i], vecs[j]))
+                assert sim < 0.80, f"Unexpected unique-query collision on doc {d}: sim={sim:.3f}"

@@ -307,27 +307,73 @@ def build_qasper_request_stream(
     n_docs = len(papers)
     stream: list[QasperQuery] = []
 
-    unique_topics = [
-        "hyperparameter learning rate schedule",
-        "hardware memory footprint",
-        "ablation table row count",
-        "preprocessing tokenization detail",
-        "error analysis failure case",
-        "baseline comparison metric",
-        "statistical significance test",
-        "appendix training runtime",
+    # Orthogonal one-off question bank (48 distinct scientific aspects, no repeated title boilerplate)
+    # so distinct unique queries on the same document never collide artificially in embedding space.
+    unique_templates = [
+        "How many GPU hours were spent training the proposed architecture?",
+        "What optimizer weight decay coefficient was chosen during fine-tuning?",
+        "Did the authors release their source code under an open-source license?",
+        "Which random seeds were used to average experimental runs?",
+        "What batch size was selected for validation inference?",
+        "How was out-of-vocabulary subword splitting handled in preprocessing?",
+        "What inter-annotator agreement score (Cohen kappa or Krippendorff alpha) is reported?",
+        "Which statistical significance test validated the main table gains?",
+        "How many annotators participated in labeling the evaluation split?",
+        "What dropout probability was applied to feed-forward layers?",
+        "Does the paper include an ethics statement or broader impact section?",
+        "What maximum sequence length cutoff was enforced during training?",
+        "Which hardware accelerator model and memory capacity ran the benchmarks?",
+        "How were tie-breaking cases resolved during human evaluation?",
+        "What warmup ratio was applied to the learning rate schedule?",
+        "Did the authors perform hyperparameter search via grid or Bayesian tuning?",
+        "Which exact tokenizer vocabulary size is specified in the appendix?",
+        "What gradient clipping norm threshold prevented training divergence?",
+        "How many parameters are in the smallest ablated model variant?",
+        "Were mixed-precision FP16 or BF16 weights used for evaluation?",
+        "What data filtering heuristic removed noisy or duplicate samples?",
+        "Which error category accounts for the largest share of failure cases?",
+        "How long did dataset collection and annotation take in total?",
+        "What licensing terms govern redistribution of the benchmark corpus?",
+        "Did the authors measure inference peak RAM or disk footprint?",
+        "Which baseline implementation codebase did the authors adapt?",
+        "How sensitive are the conclusions to prompt wording variations?",
+        "What confidence interval width is reported for the primary metric?",
+        "Were zero-shot and few-shot prompting compared side by side?",
+        "How many epochs elapsed before early stopping triggered?",
+        "What domain transfer gap appears on out-of-distribution test sets?",
+        "Did the authors evaluate multilingual or non-English inputs?",
+        "Which punctuation or case-folding normalization is applied before scoring?",
+        "What latency percentile (P50 or P99) is measured in the runtime breakdown?",
+        "How does memory bandwidth scale when doubling the input context window?",
+        "Were synthetic augmentations combined with human-written examples?",
+        "What exact checkpoint date or software library version is cited?",
+        "How many layers or attention heads were pruned in the efficiency study?",
+        "Did the paper compare against a majority-class or rule-based heuristic?",
+        "What compensation rate was paid to crowdworkers during annotation?",
+        "How are long tables or mathematical equations linearized into text?",
+        "Which qualitative case study in the appendix illustrates model hallucination?",
+        "What regularization penalty controlled overfitting on small splits?",
+        "Did the authors report carbon emissions or power consumption estimates?",
+        "How many cross-validation folds were executed for small datasets?",
+        "What exact F1 or BLEU library implementation computed the scores?",
+        "Which future work direction do the authors prioritize in the conclusion?",
+        "What preprocessing steps stripped citations, footnotes, or HTML markup?",
     ]
+    doc_unique_cursor = [0] * n_docs
 
     def make_unique_q(doc_idx: int, t: int) -> tuple[str, list[str]]:
-        topic_phrase = unique_topics[t % len(unique_topics)]
+        u_idx = doc_unique_cursor[doc_idx]
+        doc_unique_cursor[doc_idx] += 1
         extra_qas = papers[doc_idx]["qas"][questions_per_doc:]
-        if extra_qas and (t < len(extra_qas)):
-            item = extra_qas[t % len(extra_qas)]
-            return f"Specifically for check {t} ({topic_phrase}): {item['question']}", item["answers"]
-        return (
-            f"For audit query #{t}, what does the paper report about {topic_phrase} in '{papers[doc_idx]['title'][:45]}'?",
-            [papers[doc_idx]["qas"][0]["answers"][0]],
-        )
+        if u_idx < len(extra_qas):
+            item = extra_qas[u_idx]
+            return item["question"], item["answers"]
+        tmpl_idx = (u_idx - len(extra_qas) + doc_idx * 7) % len(unique_templates)
+        cycle_num = (u_idx - len(extra_qas)) // len(unique_templates)
+        q_str = unique_templates[tmpl_idx]
+        if cycle_num > 0:
+            q_str = f"In section {cycle_num + 2} of the appendix, {q_str[0].lower()}{q_str[1:]}"
+        return q_str, [papers[doc_idx]["qas"][0]["answers"][0]]
 
     doc_q_cursor = [0] * n_docs
     t = 0
@@ -741,6 +787,120 @@ class HuggingFaceKVBackend:
         )
 
 
+class VLLMBackend:
+    """Production vLLM backend with real PagedAttention + Automatic Prefix Caching (APC).
+
+    Designed for Ampere+ GPUs (e.g., RTX 3060, L4, A100) running Linux/WSL2 with vLLM installed.
+    Supports both prefix-caching-enabled and disabled modes via two isolated engine configs or
+    per-request cache-busting salt when enable_prefix_cache=False (so a single vLLM engine loads
+    weights once and never leaks prefix blocks across configurations).
+    """
+
+    def __init__(
+        self,
+        model_name: str = "Qwen/Qwen3-1.7B",
+        prefix_cap: int = 4,
+        max_new_tokens: int = 32,
+        gpu_memory_utilization: float = 0.85,
+        max_model_len: int = 8192,
+        kv_cache_blocks: int | None = None,
+    ) -> None:
+        from vllm import LLM, SamplingParams  # type: ignore
+
+        self.model_name = model_name
+        self.prefix_cap = prefix_cap
+        self.max_new_tokens = max_new_tokens
+        self.SamplingParams = SamplingParams
+        self._reset_epoch = 0
+        self._call_seq = 0
+        self._shadow_lru = PrefixCacheLRU(prefix_cap)
+
+        llm_kwargs: dict[str, Any] = {
+            "model": model_name,
+            "enable_prefix_caching": True,
+            "gpu_memory_utilization": gpu_memory_utilization,
+            "max_model_len": max_model_len,
+            "trust_remote_code": True,
+            "dtype": "auto",
+        }
+        if kv_cache_blocks is not None and kv_cache_blocks > 0:
+            llm_kwargs["num_gpu_blocks_override"] = kv_cache_blocks
+        self.llm = LLM(**llm_kwargs)
+
+    def reset_prefix_cache(self) -> None:
+        # Incrementing epoch salt guarantees zero KV block carryover between configurations/seeds
+        self._reset_epoch += 1
+        self._shadow_lru.clear()
+        if hasattr(self.llm, "reset_prefix_cache"):
+            try:
+                self.llm.reset_prefix_cache()
+            except Exception:
+                pass
+
+    def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
+        self._call_seq += 1
+        # When prefix caching is disabled, inject a unique per-call nonce at position 0 so vLLM APC never matches.
+        # When enabled, inject only the run-epoch salt so repeated queries on the same paper share 100% of the prefix.
+        salt = f"[run={self._reset_epoch}] " if enable_prefix_cache else f"[run={self._reset_epoch},req={self._call_seq}] "
+        prompt = (
+            "<|im_start|>system\n"
+            + salt
+            + "You are a concise scientific QA assistant. "
+            "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
+            f"<|im_start|>user\nPaper:\n{query.paper_text}\n\n"
+            f"Question: {query.question_text}<|im_end|>\n"
+            "<|im_start|>assistant\n<think>\n\n</think>\n"
+        )
+        sp = self.SamplingParams(
+            temperature=0.0,
+            max_tokens=self.max_new_tokens,
+            stop=["<|im_end|>"],
+        )
+
+        t0 = time.perf_counter()
+        outputs = self.llm.generate([prompt], sp, use_tqdm=False)
+        t1 = time.perf_counter()
+        total_lat = max(1e-6, t1 - t0)
+
+        req_out = outputs[0]
+        comp = req_out.outputs[0]
+        ans_text = re.sub(r"<think>.*?(?:</think>|$)", "", comp.text, flags=re.DOTALL).strip()
+        prompt_toks = len(req_out.prompt_token_ids) if getattr(req_out, "prompt_token_ids", None) else query.prefix_tokens_est
+        out_toks = len(comp.token_ids) if getattr(comp, "token_ids", None) else max(1, len(ans_text.split()))
+
+        # Read vLLM's exact cached token telemetry if exposed (vLLM >= 0.7), else estimate via shadow LRU
+        num_cached = getattr(req_out, "num_cached_tokens", None)
+        if num_cached is not None and enable_prefix_cache:
+            cached_in = int(num_cached)
+            uncached_in = max(1, prompt_toks - cached_in)
+            p_hit = cached_in >= max(256, int(0.5 * prompt_toks))
+            self._shadow_lru.access(query.document_id)
+        else:
+            p_hit = self._shadow_lru.access(query.document_id) if enable_prefix_cache else False
+            cached_in = max(0, prompt_toks - 64) if p_hit else 0
+            uncached_in = prompt_toks - cached_in
+
+        # Estimate prefill vs decode split from vLLM RequestMetrics when present
+        metrics = getattr(req_out, "metrics", None)
+        if metrics is not None and getattr(metrics, "first_token_time", None) and getattr(metrics, "first_scheduled_time", None):
+            pref_s = max(1e-4, float(metrics.first_token_time - metrics.first_scheduled_time))
+            dec_s = max(1e-4, total_lat - pref_s)
+        else:
+            pref_s = total_lat * (0.20 if p_hit else 0.78)
+            dec_s = max(1e-4, total_lat - pref_s)
+
+        return InferenceOutput(
+            answer_text=ans_text,
+            latency_sec=total_lat,
+            prefill_sec=pref_s,
+            decode_sec=dec_s,
+            uncached_input_tokens=uncached_in,
+            cached_input_tokens=cached_in,
+            output_tokens=out_toks,
+            prefix_hit=p_hit,
+        )
+
+
 # ---------------------------------------------------------------------------
 # 6. Configurations A-J Runner (All Paper Baselines + Coordinated Version C)
 # ---------------------------------------------------------------------------
@@ -926,7 +1086,12 @@ def run_exp3_config(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Experiment 3: Real LLM inference validation (Qasper + Qwen3).")
-    parser.add_argument("--backend", choices=["mock", "hf_kv"], default="mock")
+    parser.add_argument("--backend", choices=["mock", "hf_kv", "vllm"], default="mock")
+    parser.add_argument("--sim-threshold", type=float, default=0.90, help="Cosine threshold for semantic cache hit")
+    parser.add_argument("--vllm-gpu-mem", type=float, default=0.85, help="vLLM gpu_memory_utilization")
+    parser.add_argument("--vllm-max-model-len", type=int, default=8192, help="vLLM max_model_len")
+    parser.add_argument("--vllm-kv-blocks", type=int, default=None, help="Optional vLLM num_gpu_blocks_override to bound prefix cache capacity")
+    parser.add_argument("--vllm-auto-kv-blocks", action="store_true", help="Auto-size vLLM KV blocks to hold ~(prefix_cap + 0.35) papers so large GPUs (L40S/A100/H100) exhibit realistic KV capacity pressure")
     parser.add_argument("--model", default="Qwen/Qwen3-1.7B")
     parser.add_argument("--workload", choices=["uniform", "changing_popularity", "predictable_sequences"], default="predictable_sequences")
     parser.add_argument("--n-requests", type=int, default=260)
@@ -953,10 +1118,29 @@ def main() -> None:
         papers = make_synthetic_qasper_papers(n_docs=args.n_docs)
         backend: InferenceBackend = MockInferenceBackend(prefix_cap=args.prefix_cap)
         vec_store = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+    elif args.backend == "vllm":
+        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        print("[Qasper] Paper char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
+        vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
+        kv_blocks = args.vllm_kv_blocks
+        if kv_blocks is None and args.vllm_auto_kv_blocks:
+            # Estimate exact 16-token PagedAttention blocks needed for prefix_cap cached papers + 1 active suffix/decode
+            avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
+            blocks_per_doc = (avg_toks + 15) // 16
+            kv_blocks = int(blocks_per_doc * args.prefix_cap + max(64, int(0.35 * blocks_per_doc)))
+            print(f"[vLLM] Auto-sized KV cache budget: {kv_blocks} blocks (~{args.prefix_cap} papers @ ~{avg_toks} tok/paper)", flush=True)
+        backend = VLLMBackend(
+            model_name=args.model,
+            prefix_cap=args.prefix_cap,
+            max_new_tokens=args.max_new_tokens,
+            gpu_memory_utilization=args.vllm_gpu_mem,
+            max_model_len=args.vllm_max_model_len,
+            kv_cache_blocks=kv_blocks,
+        )
     else:
         papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
         print("[Qasper] Paper char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
-        vec_store = VectorSemanticStore(similarity_threshold=0.86, use_mock=False)
+        vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens, device_index=args.device_index)
 
     all_rows = []
@@ -998,9 +1182,12 @@ def main() -> None:
             pd.DataFrame(all_rows).to_csv(out_csv, index=False)
             print(
                 f"  -> wall={row['eval_wall_sec']:.1f}s | E={row['energy_joules']:.1f}J | "
+                f"E/corr={row['energy_per_correct_j']:.1f}J | p95={row['p95_latency_sec']:.2f}s | "
+                f"rps={row['throughput_rps']:.2f} | opt={row['optimizer_cpu_ms']:.1f}ms | "
                 f"hr={row['semantic_hit_rate_pct']:.1f}% | p_miss={row['prefix_misses']} | "
-                f"uncached_toks={row['uncached_input_tokens']} | F1={row['mean_f1']:.3f} | "
-                f"false_hit={row['false_cache_reuse_rate_pct']:.1f}% | cal_PR={row['calibrated_p_over_r']:.2f}",
+                f"uncached_toks={row['uncached_input_tokens']} | out_toks={row['output_tokens']} | "
+                f"F1={row['mean_f1']:.3f} | false_hit={row['false_cache_reuse_rate_pct']:.1f}% | "
+                f"cal_PR={row['calibrated_p_over_r']:.2f}",
                 flush=True,
             )
 

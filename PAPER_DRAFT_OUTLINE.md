@@ -40,7 +40,7 @@ Structured 10-section manuscript outline populated with verified CPU results (Ph
 - Experiment 1 (`exp1_phenomenon.png`): -35.69% prefix misses at identical 40% hit rate.
 - Experiment 2 & Matched-Window Benchmark (`exp2_workloads_cost.png`, `phase3_matched_window_ablation.png`): Version C within 4.4%-6.6% of offline oracle `S*`, beating LFU on all 5 workloads and CoverCache by up to 24.0%.
 - `P/R` Crossover (`exp2_cost_ratio_sweep.png`): wins across all swept workloads at `P/R = 16` (up to -30.0% vs LFU).
-- Generalizability & Async Pareto (`phase5_generalizability.png`): scales to 32 docs; `T=25` cuts CPU overhead 22x to 6.3 us/req while improving cost.
+- Generalizability, Memory Constraints & Async Pareto (`phase5_generalizability.png`, `phase5_memory_constraints.png`): sweeps across `prefix_cap in {2, 3, 4, 6}` and `semantic_cap in {8, 12, 16, 24}` (30/30 seed wins vs LFU at every budget, up to `-22.9%`); scales to 32 docs; `T=25` cuts CPU overhead 22x to 6.3 us/req while improving cost.
 - Experiment 3 Real GPU Results (`exp3_real_gpu_t4.png`): On `uniform`, all three counterfactual policies (`9,811 - 9,890 J`) beat LFU (`9,996 J`), Static Concentration (`10,074 J`), LRU (`11,309 J`), and No Cache (`19,970 J`), with `H_raw_counterfactual` cutting uncached prefill tokens by **-12.91% vs LFU (`p = 0.0124`, 5/5 seeds)**; on `predictable_sequences`, `I_coordinated_counterfactual` achieves the #1 lowest uncached prefill tokens (`81,069`, **-9.36% vs LFU**) with 0.0 pp F1 degradation, while empirical T4 calibration (`P/R = 0.965 < 1.0` for 2k-token docs) directly validates why uncalibrated `P/R = 4.0` over-trades semantic hits in Joules unless calibrated online to hardware `(P_obs, R_obs)`.
 
 ## 8. Ablation Studies
