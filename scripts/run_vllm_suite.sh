@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Turnkey production vLLM + Automatic Prefix Caching (APC) multi-model validation suite
-# Target hardware: 1x L40S (48 GB), A100 (40/80 GB), or H100 (80 GB) on RunPod / Lambda / Duke DCC.
-# Estimated runtime: ~60-90 minutes total (~$2-$5 on RunPod/Vast, $0 on DCC).
+# Zero-compromise production vLLM + Automatic Prefix Caching (APC) multi-model validation suite
+# Full 26k-char (~6.5k-token) papers, 48-token realistic answers, 600 reqs (150 warmup + 450 eval),
+# 5 matched seeds (42..46), exact tokenizer-calibrated KV capacity @ block_size=16.
 set -euo pipefail
 
-OUT_ROOT="${1:-results/exp3_vllm}"
+OUT_ROOT="${1:-results/exp3_vllm_csl_v2}"
 mkdir -p "$OUT_ROOT"
 
 echo "=== GPU Hardware ==="
@@ -31,13 +31,13 @@ for MODEL in "${MODELS[@]}"; do
       --backend vllm \
       --model "$MODEL" \
       --workload "$WL" \
-      --n-requests 450 \
-      --warmup 100 \
+      --n-requests 600 \
+      --warmup 150 \
       --n-docs 8 \
       --semantic-cap 16 \
       --prefix-cap 4 \
       --window-size 256 \
-      --max-new-tokens 24 \
+      --max-new-tokens 48 \
       --max-paper-chars 26000 \
       --prefer-longest \
       --sim-threshold 0.90 \

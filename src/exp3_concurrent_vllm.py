@@ -27,6 +27,7 @@ from .exp3_qasper import (
     QasperQuery,
     VectorSemanticStore,
     build_qasper_request_stream,
+    compute_exact_vllm_kv_blocks,
     extract_qasper_papers,
     make_synthetic_qasper_papers,
     token_f1,
@@ -309,10 +310,13 @@ def main() -> None:
     else:
         papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=True)
         vstore = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
-        avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
-        blocks_per_doc = (avg_toks + 15) // 16
-        # Reserve enough blocks for prefix_cap cached papers + concurrent active suffixes
-        kv_blocks = int(blocks_per_doc * args.prefix_cap + max(64, int(0.25 * blocks_per_doc)))
+        kv_blocks, doc_tok_lens = compute_exact_vllm_kv_blocks(
+            model_name=args.model,
+            papers=papers,
+            prefix_cap=args.prefix_cap,
+            block_size=16,
+            extra_doc_fraction=0.20,
+        )
         base_url = f"http://127.0.0.1:{args.port}"
         srv_cmd = [
             sys.executable, "-m", "vllm.entrypoints.openai.api_server",
@@ -320,12 +324,17 @@ def main() -> None:
             "--host", "127.0.0.1",
             "--port", str(args.port),
             "--enable-prefix-caching",
-            "--max-model-len", "6144",
+            "--block-size", "16",
+            "--max-model-len", "8192",
             "--gpu-memory-utilization", "0.88",
             "--num-gpu-blocks-override", str(kv_blocks),
             "--trust-remote-code",
         ]
-        print(f"[Exp3E] Launching vLLM server ({kv_blocks} KV blocks): {' '.join(srv_cmd)}", flush=True)
+        print(
+            f"[Exp3E] Launching vLLM server ({kv_blocks} blocks @ block_size=16 = {kv_blocks * 16} KV tokens; "
+            f"doc_tokens={doc_tok_lens}): {' '.join(srv_cmd)}",
+            flush=True,
+        )
         srv_log = open(out_dir / f"vllm_server_{args.workload}.log", "w", encoding="utf-8")
         srv_proc = subprocess.Popen(srv_cmd, stdout=srv_log, stderr=subprocess.STDOUT)
         wait_for_vllm_health(base_url, proc=srv_proc)

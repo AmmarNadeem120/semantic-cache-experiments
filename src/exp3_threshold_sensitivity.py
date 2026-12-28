@@ -19,6 +19,7 @@ from .exp3_qasper import (
     VLLMBackend,
     VectorSemanticStore,
     build_qasper_request_stream,
+    compute_exact_vllm_kv_blocks,
     extract_qasper_papers,
     make_synthetic_qasper_papers,
     run_exp3_config,
@@ -97,9 +98,11 @@ def main() -> None:
 
         papers = extract_qasper_papers(max_docs=8, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=True)
         shared_emb = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device="cpu")
-        avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
-        kv_blocks = int(((avg_toks + 15) // 16) * 4 + 96)
-        backend = VLLMBackend(model_name=args.model, prefix_cap=4, max_new_tokens=args.max_new_tokens, max_model_len=6144, kv_cache_blocks=kv_blocks)
+        kv_blocks, doc_tok_lens = compute_exact_vllm_kv_blocks(
+            model_name=args.model, papers=papers, prefix_cap=4, block_size=16, extra_doc_fraction=0.15
+        )
+        print(f"[Exp3F] Exact KV budget: {kv_blocks} blocks @ block_size=16 ({kv_blocks * 16} tokens; doc_tokens={doc_tok_lens})", flush=True)
+        backend = VLLMBackend(model_name=args.model, prefix_cap=4, max_new_tokens=args.max_new_tokens, max_model_len=8192, kv_cache_blocks=kv_blocks, block_size=16)
 
     rows = []
     for tau in args.thresholds:

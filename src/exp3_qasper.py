@@ -839,6 +839,32 @@ class HuggingFaceKVBackend:
         )
 
 
+def compute_exact_vllm_kv_blocks(
+    model_name: str,
+    papers: list[dict[str, Any]],
+    prefix_cap: int,
+    block_size: int = 16,
+    extra_doc_fraction: float = 0.15,
+) -> tuple[int, list[int]]:
+    """Compute exact PagedAttention block budget for prefix_cap documents using the real model tokenizer."""
+    from transformers import AutoTokenizer  # type: ignore
+
+    tok = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+    doc_tok_lens = []
+    for p in papers:
+        prefix_prompt = (
+            "<|im_start|>system\n[run=0] You are a concise scientific QA assistant. "
+            "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
+            f"<|im_start|>user\nPaper:\n{p['paper_text']}\n\n"
+        )
+        doc_tok_lens.append(len(tok.encode(prefix_prompt)))
+    avg_toks = float(np.mean(doc_tok_lens))
+    avg_blocks = (avg_toks + block_size - 1) / block_size
+    # Budget holds strictly prefix_cap full documents + small headroom for 1 active suffix/decode (never prefix_cap + 1 docs!)
+    kv_blocks = int(np.ceil(avg_blocks * prefix_cap + max(32.0, extra_doc_fraction * avg_blocks)))
+    return kv_blocks, doc_tok_lens
+
+
 class VLLMBackend:
     """Production vLLM backend with real PagedAttention + Automatic Prefix Caching (APC).
 
@@ -856,6 +882,7 @@ class VLLMBackend:
         gpu_memory_utilization: float = 0.85,
         max_model_len: int = 8192,
         kv_cache_blocks: int | None = None,
+        block_size: int = 16,
     ) -> None:
         from vllm import LLM, SamplingParams  # type: ignore
 
@@ -870,6 +897,7 @@ class VLLMBackend:
         llm_kwargs: dict[str, Any] = {
             "model": model_name,
             "enable_prefix_caching": True,
+            "block_size": block_size,
             "gpu_memory_utilization": gpu_memory_utilization,
             "max_model_len": max_model_len,
             "trust_remote_code": True,
@@ -1181,11 +1209,18 @@ def main() -> None:
         vec_store = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         kv_blocks = args.vllm_kv_blocks
         if kv_blocks is None and args.vllm_auto_kv_blocks:
-            # Estimate exact 16-token PagedAttention blocks needed for prefix_cap cached papers + 1 active suffix/decode
-            avg_toks = int(np.mean([max(512, len(p["paper_text"]) // 4) for p in papers]))
-            blocks_per_doc = (avg_toks + 15) // 16
-            kv_blocks = int(blocks_per_doc * args.prefix_cap + max(64, int(0.35 * blocks_per_doc)))
-            print(f"[vLLM] Auto-sized KV cache budget: {kv_blocks} blocks (~{args.prefix_cap} papers @ ~{avg_toks} tok/paper)", flush=True)
+            kv_blocks, doc_tok_lens = compute_exact_vllm_kv_blocks(
+                model_name=args.model,
+                papers=papers,
+                prefix_cap=args.prefix_cap,
+                block_size=16,
+                extra_doc_fraction=0.15,
+            )
+            print(
+                f"[vLLM] Exact KV cache budget: {kv_blocks} blocks @ block_size=16 "
+                f"({kv_blocks * 16} total KV tokens for prefix_cap={args.prefix_cap}; doc_tokens={doc_tok_lens})",
+                flush=True,
+            )
         backend = VLLMBackend(
             model_name=args.model,
             prefix_cap=args.prefix_cap,
@@ -1193,6 +1228,7 @@ def main() -> None:
             gpu_memory_utilization=args.vllm_gpu_mem,
             max_model_len=args.vllm_max_model_len,
             kv_cache_blocks=kv_blocks,
+            block_size=16,
         )
     else:
         if args.dataset == "narrativeqa":
