@@ -118,7 +118,7 @@ class QasperQuery:
         self.prefix_tokens_est = prefix_tokens_est
 
 
-def _parse_qasper_s3_json(data: dict[str, Any], max_docs: int, min_q: int, max_chars: int) -> list[dict[str, Any]]:
+def _parse_qasper_s3_json(data: dict[str, Any], max_docs: int, min_q: int, max_chars: int, prefer_longest: bool = False) -> list[dict[str, Any]]:
     papers = []
     for pid, row in data.items():
         chunks = [f"Title: {row.get('title', '')}", f"Abstract: {row.get('abstract', '')}"]
@@ -153,8 +153,11 @@ def _parse_qasper_s3_json(data: dict[str, Any], max_docs: int, min_q: int, max_c
             papers.append(
                 {"paper_id": str(pid), "title": str(row.get("title", "")), "paper_text": paper_text, "qas": valid_qas}
             )
-        if len(papers) >= max_docs:
+        if not prefer_longest and len(papers) >= max_docs:
             break
+    if prefer_longest:
+        papers.sort(key=lambda p: len(p["paper_text"]), reverse=True)
+        papers = papers[:max_docs]
     return papers
 
 
@@ -211,21 +214,23 @@ def extract_qasper_papers(
     min_questions_per_doc: int = 4,
     max_paper_chars: int = 12000,
     split: str = "validation",
+    prefer_longest: bool = False,
 ) -> list[dict[str, Any]]:
     """Load real allenai/qasper papers via 3-tier resilient loader (HF -> Parquet -> AllenAI S3)."""
     errors: list[str] = []
 
-    # Tier 1: Standard HuggingFace datasets
-    try:
-        from datasets import load_dataset  # type: ignore
+    # Tier 1: Standard HuggingFace datasets (skip if prefer_longest so S3 scans all dev papers cleanly)
+    if not prefer_longest:
+        try:
+            from datasets import load_dataset  # type: ignore
 
-        ds = load_dataset("allenai/qasper", split=split)
-        papers = _parse_qasper_hf_rows(ds, max_docs, min_questions_per_doc, max_paper_chars)
-        if len(papers) >= max_docs:
-            print(f"[Qasper] Loaded {len(papers)} papers via HF datasets.", flush=True)
-            return papers
-    except Exception as exc:
-        errors.append(f"HF default: {exc}")
+            ds = load_dataset("allenai/qasper", split=split)
+            papers = _parse_qasper_hf_rows(ds, max_docs, min_questions_per_doc, max_paper_chars)
+            if len(papers) >= max_docs:
+                print(f"[Qasper] Loaded {len(papers)} papers via HF datasets.", flush=True)
+                return papers
+        except Exception as exc:
+            errors.append(f"HF default: {exc}")
 
     # Tier 2: Official AllenAI S3 tarball (zero dependency on HF dataset scripts)
     try:
@@ -240,7 +245,7 @@ def extract_qasper_papers(
             with tarfile.open(tgz_path, "r:gz") as tf:
                 tf.extractall(cache_dir)
         data = json.loads(dev_json.read_text(encoding="utf-8"))
-        papers = _parse_qasper_s3_json(data, max_docs, min_questions_per_doc, max_paper_chars)
+        papers = _parse_qasper_s3_json(data, max_docs, min_questions_per_doc, max_paper_chars, prefer_longest=prefer_longest)
         if len(papers) >= max_docs:
             print(f"[Qasper] Loaded {len(papers)} papers from official AllenAI S3 v0.3 dev split.", flush=True)
             return papers
@@ -761,6 +766,7 @@ def run_exp3_config(
     seed: int = 42,
     p_scale_per_1k: float = 2.0,
     device_index: int = 0,
+    auto_calibrate_pr: bool = False,
 ) -> dict[str, Any]:
     backend.reset_prefix_cache()
     vector_store.reset_entries()
@@ -801,6 +807,10 @@ def run_exp3_config(
     out_toks = 0
     sim_energy_j = 0.0
     t_eval_start = None
+    # Online hardware cost-model EMAs (seconds per 1k cold prefix tokens, and warm+decode seconds)
+    ema_cold_sec_per_1k = 0.55
+    ema_base_r_sec = 0.55
+    ema_alpha = 0.20
 
     for idx, q in enumerate(stream):
         in_eval = idx >= warmup
@@ -817,8 +827,12 @@ def run_exp3_config(
         if enable_semantic and len(policy.cache) > 0:
             hit_key, hit_ans, hit_canon, _ = vector_store.lookup(q.document_id, q_vec, set(policy.cache.keys()))
 
-        p_est = max(1.0, (q.prefix_tokens_est / 1024.0) * p_scale_per_1k)
-        r_est = 1.0
+        if auto_calibrate_pr:
+            p_est = max(0.05, (q.prefix_tokens_est / 1024.0) * ema_cold_sec_per_1k)
+            r_est = max(0.05, ema_base_r_sec)
+        else:
+            p_est = max(1.0, (q.prefix_tokens_est / 1024.0) * p_scale_per_1k)
+            r_est = 1.0
 
         if hit_key is not None and hit_ans is not None:
             req_obj = Request(q.document_id, q.question_id, hit_key, q.prefix_tokens_est, 48, idx, q.is_unique, p_est, r_est)
@@ -836,6 +850,15 @@ def run_exp3_config(
             ans = inf.answer_text
             kid = vector_store.register(q.document_id, q_vec, ans, q.canonical_key_id) if enable_semantic else -(idx + 1)
             p_hit = inf.prefix_hit
+            if auto_calibrate_pr and inf.prefill_sec > 0:
+                if p_hit:
+                    obs_r = max(0.05, inf.prefill_sec + inf.decode_sec)
+                    ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
+                else:
+                    obs_r = max(0.05, inf.decode_sec + 0.04)
+                    ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
+                    obs_p_per_1k = max(0.05, (inf.prefill_sec - 0.04) / max(0.5, q.prefix_tokens_est / 1024.0))
+                    ema_cold_sec_per_1k = (1.0 - ema_alpha) * ema_cold_sec_per_1k + ema_alpha * obs_p_per_1k
             if enable_prefix:
                 shadow_prefix.access(q.document_id)
             req_obj = Request(q.document_id, q.question_id, kid, q.prefix_tokens_est, inf.output_tokens, idx, q.is_unique, p_est, r_est)
@@ -890,6 +913,7 @@ def run_exp3_config(
         "throughput_rps": eval_n / eval_wall_sec,
         "optimizer_cpu_ms": policy.optimizer_time_sec * 1000.0,
         "gpu_peak_memory_mb": gpu_stats["gpu_peak_memory_mb"],
+        "calibrated_p_over_r": ((ema_cold_sec_per_1k * (stream[0].prefix_tokens_est / 1024.0)) / max(0.05, ema_base_r_sec)) if auto_calibrate_pr else p_scale_per_1k,
     }
 
 
@@ -907,6 +931,9 @@ def main() -> None:
     parser.add_argument("--max-new-tokens", type=int, default=32)
     parser.add_argument("--max-paper-chars", type=int, default=10000)
     parser.add_argument("--device-index", type=int, default=0)
+    parser.add_argument("--auto-calibrate-pr", action="store_true")
+    parser.add_argument("--prefer-longest", action="store_true")
+    parser.add_argument("--configs", nargs="+", default=None, help="Optional subset of config_id prefixes, e.g. B E F G H I")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--output-dir", default="results/exp3")
     args = parser.parse_args()
@@ -920,7 +947,8 @@ def main() -> None:
         backend: InferenceBackend = MockInferenceBackend(prefix_cap=args.prefix_cap)
         vec_store = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
     else:
-        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars)
+        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=args.prefer_longest)
+        print("[Qasper] Paper char lengths:", [len(p["paper_text"]) for p in papers], flush=True)
         vec_store = VectorSemanticStore(similarity_threshold=0.86, use_mock=False)
         backend = HuggingFaceKVBackend(model_name=args.model, prefix_cap=args.prefix_cap, max_new_tokens=args.max_new_tokens, device_index=args.device_index)
 
@@ -932,7 +960,11 @@ def main() -> None:
             workload_mode=args.workload,
             seed=seed,
         )
-        for cfg_id, p_tag, en_sem, en_pref in EXP3_CONFIGS:
+        active_cfgs = EXP3_CONFIGS
+        if args.configs:
+            wanted = set(args.configs)
+            active_cfgs = [c for c in EXP3_CONFIGS if c[0] in wanted or c[0].split("_")[0] in wanted]
+        for cfg_id, p_tag, en_sem, en_pref in active_cfgs:
             print(f"[Exp3 wl={args.workload} seed={seed}] Running {cfg_id} ({args.backend})...", flush=True)
             row = run_exp3_config(
                 config_id=cfg_id,
@@ -948,6 +980,7 @@ def main() -> None:
                 warmup=args.warmup,
                 seed=seed,
                 device_index=args.device_index,
+                auto_calibrate_pr=args.auto_calibrate_pr,
             )
             row["seed"] = seed
             row["backend"] = args.backend
@@ -960,7 +993,7 @@ def main() -> None:
                 f"  -> wall={row['eval_wall_sec']:.1f}s | E={row['energy_joules']:.1f}J | "
                 f"hr={row['semantic_hit_rate_pct']:.1f}% | p_miss={row['prefix_misses']} | "
                 f"uncached_toks={row['uncached_input_tokens']} | F1={row['mean_f1']:.3f} | "
-                f"false_hit={row['false_cache_reuse_rate_pct']:.1f}%",
+                f"false_hit={row['false_cache_reuse_rate_pct']:.1f}% | cal_PR={row['calibrated_p_over_r']:.2f}",
                 flush=True,
             )
 
