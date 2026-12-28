@@ -4,7 +4,7 @@
 #SBATCH --gres=gpu:a6000:1
 #SBATCH --cpus-per-task=6
 #SBATCH --mem=40G
-#SBATCH --time=05:00:00
+#SBATCH --time=06:00:00
 #SBATCH --output=logs/csl_extras_%j.out
 #SBATCH --error=logs/csl_extras_%j.err
 
@@ -68,4 +68,32 @@ python3 -u -m src.exp3_threshold_sensitivity \
   --seeds 42 43 44 45 46 \
   --output-dir "$OUT_ROOT/threshold"
 
-echo "=== All 3 extra robustness suites completed cleanly: $OUT_ROOT ==="
+
+echo "=== [4/4] Short-Context P/R<=1 Calibration Ablation (Uncalibrated vs Live Calibrated, 5 seeds, 600 reqs) ==="
+python3 -u -m src.exp3_qasper \
+  --backend vllm \
+  --model Qwen/Qwen3-4B \
+  --workload predictable_sequences \
+  --n-requests 600 --warmup 150 \
+  --n-docs 8 --semantic-cap 16 --prefix-cap 4 \
+  --max-paper-chars 6000 --max-new-tokens 128 \
+  --sim-threshold 0.90 \
+  --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
+  --configs E F G H I \
+  --seeds 42 43 44 45 46 \
+  --output-dir "$OUT_ROOT/calib_ablation_uncal"
+
+python3 -u -m src.exp3_qasper \
+  --backend vllm \
+  --model Qwen/Qwen3-4B \
+  --workload predictable_sequences \
+  --n-requests 600 --warmup 150 \
+  --n-docs 8 --semantic-cap 16 --prefix-cap 4 \
+  --max-paper-chars 6000 --max-new-tokens 128 \
+  --sim-threshold 0.90 \
+  --auto-calibrate-pr --vllm-auto-kv-blocks --vllm-max-model-len 4096 \
+  --configs E F G H I \
+  --seeds 42 43 44 45 46 \
+  --output-dir "$OUT_ROOT/calib_ablation_livecal"
+
+echo "=== All 4 extra robustness suites completed cleanly: $OUT_ROOT ==="
