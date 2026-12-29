@@ -120,11 +120,15 @@ class BaseSemanticPolicy:
 
     def on_hit(self, req: Request) -> None:
         self.window.append(req)
-        self.cache.move_to_end(req.key_id)
+        if req.key_id in self.cache:
+            self.cache.move_to_end(req.key_id)
 
     def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
         self.window.append(req)
         if self.semantic_cap <= 0:
+            return
+        if req.key_id in self.cache:
+            self.cache.move_to_end(req.key_id)
             return
         if len(self.cache) < self.semantic_cap:
             self.cache[req.key_id] = req.document_id

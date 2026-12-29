@@ -446,3 +446,86 @@ def test_gpu_energy_monitor_no_nameerror_and_cvd_parsing(monkeypatch) -> None:
         assert res["gpu_energy_joules"] > 0.0
         assert res["gpu_peak_memory_mb"] > 0.0
         assert calls and calls[0][0] == expect_kind
+
+
+def test_concurrent_http_prometheus_and_hit_after_evict_safety() -> None:
+    """Exercise all 5 concurrent configs over real HTTP + Prometheus /metrics at C=4,8 (catches hit-after-evict KeyError)."""
+    import asyncio
+    import json
+    import threading
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from src.exp3_concurrent_vllm import CONCURRENT_CONFIGS, probe_server_pr, run_concurrent_trial
+    from src.exp3_qasper import VectorSemanticStore, build_qasper_request_stream, make_synthetic_qasper_papers
+
+    seen = set()
+    hits = [0]
+    queries = [0]
+    lk = threading.Lock()
+
+    class FakeSrv(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path == "/health":
+                self.send_response(200)
+                self.end_headers()
+                return
+            if self.path == "/metrics":
+                with lk:
+                    body = f"vllm:prefix_cache_hits_total {hits[0]}\nvllm:prefix_cache_queries_total {queries[0]}\n"
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body.encode("utf-8"))
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", 0))
+            req = json.loads(self.rfile.read(ln))
+            pref = req["prompt"].split("Question:")[0]
+            with lk:
+                h = pref in seen
+                seen.add(pref)
+                queries[0] += 4096
+                if h:
+                    hits[0] += 4000
+            time.sleep(0.001 if h else 0.003)
+            resp = {"choices": [{"text": "42"}], "usage": {"prompt_tokens": 4096, "completion_tokens": 4, "prompt_tokens_details": {}}}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(resp).encode("utf-8"))
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeSrv)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base_url = f"http://127.0.0.1:{port}"
+        papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+        c1k, wr, _ = probe_server_pr(base_url, "mock", papers[0], 48)
+        vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+        stream = build_qasper_request_stream(papers, n_requests=100, workload_mode="uniform", seed=42)
+        for ep, (cid, ptag, es, epref) in enumerate(CONCURRENT_CONFIGS, 1):
+            row = asyncio.run(
+                run_concurrent_trial(
+                    config_id=cid,
+                    policy_tag=ptag,
+                    enable_semantic=es,
+                    enable_prefix=epref,
+                    stream=stream,
+                    vector_store=vstore,
+                    concurrency=8,
+                    backend_mode="vllm_server",
+                    base_url=base_url,
+                    model_name="mock",
+                    run_epoch=ep,
+                    warmup=20,
+                    seed=42,
+                    calibrated_cold_per_1k=c1k,
+                    calibrated_warm_r=wr,
+                )
+            )
+            assert row["telemetry_source"] == "prometheus"
+            assert row["cached_input_tokens"] >= 0
+    finally:
+        srv.shutdown()

@@ -24,9 +24,9 @@ for WL in uniform predictable_sequences; do
   python3 -u -m src.exp3_qasper \
     --backend vllm --dataset narrativeqa --model Qwen/Qwen3-8B --workload "$WL" \
     --n-requests 600 --warmup 150 --n-docs 8 --semantic-cap 16 --prefix-cap 4 \
-    --window-size 256 --max-new-tokens 48 --max-paper-chars 56000 \
+    --window-size 256 --max-new-tokens 48 --max-paper-chars 48000 \
     --prefer-longest --sim-threshold 0.90 --auto-calibrate-pr \
-    --vllm-auto-kv-blocks --vllm-max-model-len 16384 \
+    --vllm-auto-kv-blocks --vllm-max-model-len 20480 \
     --configs B E F G H I --seeds 42 43 44 45 46 --resume \
     --output-dir results/exp3_vllm_csl_v4/narrativeqa_8b_14k
 done
