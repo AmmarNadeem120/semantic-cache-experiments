@@ -896,6 +896,46 @@ class HuggingFaceKVBackend:
         )
 
 
+def build_vllm_prompt_parts(
+    model_name: str,
+    salt: str,
+    paper_text: str,
+    question_text: str = "",
+) -> tuple[str, str, list[str]]:
+    """Build (shared_prefix, full_prompt, stop_strings) tailored to the model family.
+
+    Preserves the exact Qwen3 non-thinking ChatML format bit-for-bit for all Qwen checkpoints,
+    and uses native Mistral [INST] ... [/INST] delimiters (without manual BOS, which vLLM adds)
+    for Mistral/Ministral checkpoints so APC shares 100% of document prefix blocks cleanly.
+    """
+    mlow = model_name.lower()
+    if "mistral" in mlow or "ministral" in mlow:
+        prefix_prompt = (
+            f"[INST] {salt}You are a concise QA assistant. "
+            "Answer directly in one short phrase or sentence using only the document.\n\n"
+            f"Document:\n{paper_text}\n\n"
+        )
+        full_prompt = f"{prefix_prompt}Question: {question_text} [/INST]"
+        stop_strings = ["</s>", "[/INST]"]
+        return prefix_prompt, full_prompt, stop_strings
+
+    # Default / Qwen3: exact ChatML non-thinking format (bit-for-bit unchanged)
+    prefix_prompt = (
+        "<|im_start|>system\n"
+        + salt
+        + "You are a concise scientific QA assistant. "
+        "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
+        f"<|im_start|>user\nPaper:\n{paper_text}\n\n"
+    )
+    full_prompt = (
+        prefix_prompt
+        + f"Question: {question_text}<|im_end|>\n"
+        + "<|im_start|>assistant\n<think>\n\n</think>\n"
+    )
+    stop_strings = ["<|im_end|>"]
+    return prefix_prompt, full_prompt, stop_strings
+
+
 def compute_exact_vllm_kv_blocks(
     model_name: str,
     papers: list[dict[str, Any]],
@@ -909,11 +949,7 @@ def compute_exact_vllm_kv_blocks(
     tok = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
     doc_tok_lens = []
     for p in papers:
-        prefix_prompt = (
-            "<|im_start|>system\n[run=0] You are a concise scientific QA assistant. "
-            "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
-            f"<|im_start|>user\nPaper:\n{p['paper_text']}\n\n"
-        )
+        prefix_prompt, _, _ = build_vllm_prompt_parts(model_name, "[run=0] ", p["paper_text"], "")
         doc_tok_lens.append(len(tok.encode(prefix_prompt)))
     avg_toks = float(np.mean(doc_tok_lens))
     avg_blocks = (avg_toks + block_size - 1) / block_size
@@ -979,19 +1015,13 @@ class VLLMBackend:
         # When prefix caching is disabled, inject a unique per-call nonce at position 0 so vLLM APC never matches.
         # When enabled, inject only the run-epoch salt so repeated queries on the same paper share 100% of the prefix.
         salt = f"[run={self._reset_epoch}] " if enable_prefix_cache else f"[run={self._reset_epoch},req={self._call_seq}] "
-        prompt = (
-            "<|im_start|>system\n"
-            + salt
-            + "You are a concise scientific QA assistant. "
-            "Answer directly in one short phrase or sentence using only the paper.<|im_end|>\n"
-            f"<|im_start|>user\nPaper:\n{query.paper_text}\n\n"
-            f"Question: {query.question_text}<|im_end|>\n"
-            "<|im_start|>assistant\n<think>\n\n</think>\n"
+        _, prompt, stop_strings = build_vllm_prompt_parts(
+            self.model_name, salt, query.paper_text, query.question_text
         )
         sp = self.SamplingParams(
             temperature=0.0,
             max_tokens=self.max_new_tokens,
-            stop=["<|im_end|>"],
+            stop=stop_strings,
         )
 
         t0 = time.perf_counter()

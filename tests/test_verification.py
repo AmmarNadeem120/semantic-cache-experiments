@@ -529,3 +529,21 @@ def test_concurrent_http_prometheus_and_hit_after_evict_safety() -> None:
             assert row["cached_input_tokens"] >= 0
     finally:
         srv.shutdown()
+
+
+def test_mistral_prompt_formatting_preserves_qwen3_and_prefix_sharing() -> None:
+    """Verify Qwen3 ChatML format is unchanged and Mistral [INST] prompts share exact document prefixes."""
+    from src.exp3_qasper import build_vllm_prompt_parts
+
+    q_pref, q_full, q_stop = build_vllm_prompt_parts("Qwen/Qwen3-8B", "[run=1] ", "Paper body", "What is X?")
+    assert q_pref.startswith("<|im_start|>system\n[run=1] ")
+    assert q_full.startswith(q_pref)
+    assert "<think>\n\n</think>\n" in q_full
+    assert q_stop == ["<|im_end|>"]
+
+    m_pref1, m_full1, m_stop1 = build_vllm_prompt_parts("mistralai/Mistral-Nemo-Instruct-2407", "[run=1] ", "Paper body", "Question A?")
+    m_pref2, m_full2, m_stop2 = build_vllm_prompt_parts("mistralai/Mistral-Nemo-Instruct-2407", "[run=1] ", "Paper body", "Question B?")
+    assert m_pref1 == m_pref2
+    assert m_full1.startswith(m_pref1) and m_full2.startswith(m_pref2)
+    assert m_full1.endswith("[/INST]") and "<|im_start|>" not in m_full1
+    assert "</s>" in m_stop1 and "[/INST]" in m_stop1

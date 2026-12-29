@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import argparse
 from pathlib import Path
 
 import matplotlib
@@ -71,10 +72,13 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
     # -----------------------------------------------------------------------
     # 1. Experiment 3D: Multi-Model Qwen3-1.7B / 4B / 8B x 3 Workloads (360 trials)
     # -----------------------------------------------------------------------
+    def _pick(primary: str, fallback: str) -> Path:
+        return (v2_dir / primary) if (v2_dir / primary).exists() else (v2_dir / fallback)
+
     model_dirs = [
         ("Qwen3-1.7B", v2_dir / "qwen_qwen3-1.7b"),
-        ("Qwen3-4B", v2_dir / "qwen_qwen3-4b_par"),
-        ("Qwen3-8B", v2_dir / "qwen_qwen3-8b_par"),
+        ("Qwen3-4B", _pick("qwen_qwen3-4b_par", "qwen_qwen3-4b")),
+        ("Qwen3-8B", _pick("qwen_qwen3-8b_par", "qwen_qwen3-8b")),
     ]
     wls = ["uniform", "predictable_sequences", "changing_popularity"]
     d3_frames = []
@@ -175,8 +179,9 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
     # -----------------------------------------------------------------------
     # 3. NarrativeQA Second Dataset (60 trials)
     # -----------------------------------------------------------------------
-    df_nu = pd.read_csv(v2_dir / "narrativeqa_par" / "exp3_narrativeqa_vllm_uniform.csv")
-    df_np = pd.read_csv(v2_dir / "narrativeqa_par" / "exp3_narrativeqa_vllm_predictable_sequences.csv")
+    nqa_dir = _pick("narrativeqa_par", "narrativeqa")
+    df_nu = pd.read_csv(nqa_dir / "exp3_narrativeqa_vllm_uniform.csv")
+    df_np = pd.read_csv(nqa_dir / "exp3_narrativeqa_vllm_predictable_sequences.csv")
     df_nqa = pd.concat([df_nu, df_np], ignore_index=True)
     assert len(df_nqa) == 60, f"Expected 60 NarrativeQA trials, got {len(df_nqa)}"
     nqa_stats = []
@@ -202,7 +207,8 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
     # -----------------------------------------------------------------------
     # 4. Exp 3F: Adversarial Near-Miss Threshold Sensitivity (60 trials)
     # -----------------------------------------------------------------------
-    df_thr = pd.read_csv(v2_dir / "threshold_par" / "exp3_threshold_vllm.csv")
+    thr_dir = _pick("threshold_par", "threshold")
+    df_thr = pd.read_csv(thr_dir / "exp3_threshold_vllm.csv")
     assert len(df_thr) == 60, f"Expected 60 threshold trials, got {len(df_thr)}"
     print("\n========================================================================")
     print("4. EXP 3F: ADVERSARIAL NEAR-MISS & THRESHOLD SENSITIVITY (60 TRIALS)")
@@ -214,16 +220,84 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
     # -----------------------------------------------------------------------
     # 5. Calibration Ablation (Uncalibrated vs Live Calibrated, 50 trials)
     # -----------------------------------------------------------------------
-    df_uncal = pd.read_csv(v2_dir / "calib_ablation_uncal" / "exp3_vllm_predictable_sequences.csv")
-    df_lcal = pd.read_csv(v2_dir / "calib_ablation_livecal" / "exp3_vllm_predictable_sequences.csv")
+    df_uncal = pd.read_csv(_pick("calib_ablation_uncal", "calib_uncal") / "exp3_vllm_predictable_sequences.csv")
+    df_lcal = pd.read_csv(_pick("calib_ablation_livecal", "calib_livecal") / "exp3_vllm_predictable_sequences.csv")
     print("\n========================================================================")
     print("5. SHORT-CONTEXT CALIBRATION ABLATION (50 TRIALS, 6k CHARS / 128 DECODE)")
     print("========================================================================")
-    for lbl, dfc in [("Uncalibrated (assumed P/R=4)", df_uncal), ("Live Calibrated (--auto-calibrate-pr)", df_lcal)]:
+    for lbl, dfc in [("Uncalibrated (fixed p_scale=2.0/1k)", df_uncal), ("Live Calibrated (--auto-calibrate-pr)", df_lcal)]:
         print(f"\n--- {lbl} | cal_PR={dfc['calibrated_p_over_r'].mean():.2f} ---")
         print(dfc.groupby("config_id")[["energy_joules", "eval_wall_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1"]].mean().round(2).to_string())
 
 
+# -----------------------------------------------------------------------
+    # 6. Optional Cross-Family Mistral Validation (Qasper + NarrativeQA)
+    # -----------------------------------------------------------------------
+    mis_q_dir = v2_dir / "mistral_qasper"
+    if mis_q_dir.exists() and any(mis_q_dir.glob("exp3_vllm_*.csv")):
+        print("\n========================================================================")
+        print("6. CROSS-FAMILY VALIDATION: MISTRAL ON QASPER (vLLM APC)")
+        print("========================================================================")
+        mq_frames = [pd.read_csv(p) for p in sorted(mis_q_dir.glob("exp3_vllm_*.csv"))]
+        df_mq = pd.concat(mq_frames, ignore_index=True)
+        mq_stats = []
+        for wl in sorted(df_mq["workload"].unique()):
+            sub = df_mq[df_mq["workload"] == wl]
+            print(f"\n--- Mistral Qasper | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
+            print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
+            for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
+                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
+                for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
+                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
+                    mq_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+        pd.DataFrame(mq_stats).to_csv(out_analysis / "exp3d_mistral_qasper_paired_stats.csv", index=False)
+
+    mis_n_dir = v2_dir / "mistral_narrativeqa"
+    if mis_n_dir.exists() and any(mis_n_dir.glob("exp3_narrativeqa_vllm_*.csv")):
+        print("\n========================================================================")
+        print("7. CROSS-FAMILY VALIDATION: MISTRAL ON NARRATIVEQA (vLLM APC)")
+        print("========================================================================")
+        mn_frames = [pd.read_csv(p) for p in sorted(mis_n_dir.glob("exp3_narrativeqa_vllm_*.csv"))]
+        df_mn = pd.concat(mn_frames, ignore_index=True)
+        mn_stats = []
+        for wl in sorted(df_mn["workload"].unique()):
+            sub = df_mn[df_mn["workload"] == wl]
+            print(f"\n--- Mistral NarrativeQA | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
+            print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
+            for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
+                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
+                for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
+                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
+                    mn_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+        pd.DataFrame(mn_stats).to_csv(out_analysis / "exp3_mistral_narrativeqa_paired_stats.csv", index=False)
+
+    nqa_14k_dir = v2_dir / "narrativeqa_8b_14k"
+    if nqa_14k_dir.exists() and any(nqa_14k_dir.glob("exp3_narrativeqa_vllm_*.csv")):
+        print("\n========================================================================")
+        print("8. LONG-CONTEXT BLACKWELL QWEN3-8B NARRATIVEQA (~12.5k TOKENS)")
+        print("========================================================================")
+        l_frames = [pd.read_csv(p) for p in sorted(nqa_14k_dir.glob("exp3_narrativeqa_vllm_*.csv"))]
+        df_l = pd.concat(l_frames, ignore_index=True)
+        l_stats = []
+        for wl in sorted(df_l["workload"].unique()):
+            sub = df_l[df_l["workload"] == wl]
+            print(f"\n--- Qwen3-8B 12.5k NarrativeQA | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
+            print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
+            for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
+                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
+                for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
+                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
+                    l_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+        pd.DataFrame(l_stats).to_csv(out_analysis / "exp3_narrativeqa_8b_14k_paired_stats.csv", index=False)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Analyze Duke CSL vLLM APC GPU suites.")
+    parser.add_argument("--v-dir", default="results/exp3_vllm_csl_v2", help="Result directory (v2 or v4)")
+    args = parser.parse_args()
     proj = Path(__file__).resolve().parent.parent
-    analyze_all(proj / "results" / "exp3_vllm_csl_v2", proj / "results" / "figures")
+    v_path = Path(args.v_dir)
+    if not v_path.is_absolute():
+        v_path = proj / v_path
+    analyze_all(v_path, proj / "results" / "figures")
+
