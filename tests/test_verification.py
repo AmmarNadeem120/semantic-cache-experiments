@@ -547,3 +547,36 @@ def test_mistral_prompt_formatting_preserves_qwen3_and_prefix_sharing() -> None:
     assert m_full1.startswith(m_pref1) and m_full2.startswith(m_pref2)
     assert m_full1.endswith("[/INST]") and "<|im_start|>" not in m_full1
     assert "</s>" in m_stop1 and "[/INST]" in m_stop1
+
+
+def test_nemochonk_prompt_and_think_strip() -> None:
+    """Verify NemoChonk uses [INST]...[/INST][THINK][/THINK] with shared prefix and strips [THINK] tags."""
+    from types import SimpleNamespace
+    from src.exp3_qasper import QasperQuery, VLLMBackend, build_vllm_prompt_parts
+    from src.models import PrefixCacheLRU
+
+    p1, f1, st = build_vllm_prompt_parts("mistralai/NemoChonk-Nano-95B-A7B-Preview", "[run=0] ", "Doc body", "Q1?")
+    p2, f2, _ = build_vllm_prompt_parts("mistralai/NemoChonk-Nano-95B-A7B-Preview", "[run=0] ", "Doc body", "Q2?")
+    assert p1 == p2 and f1.startswith(p1) and f2.startswith(p2)
+    assert f1.endswith("[/INST][THINK][/THINK]")
+    assert "</s>" in st
+
+    be = VLLMBackend.__new__(VLLMBackend)
+    be.model_name = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    be.prefix_cap = 4
+    be.max_new_tokens = 16
+    be.SamplingParams = lambda **kw: kw
+    be._reset_epoch = 0
+    be._call_seq = 0
+    be._shadow_lru = PrefixCacheLRU(4)
+
+    class StubNano:
+        def generate(self, prompts, sp, use_tqdm=False):
+            comp = SimpleNamespace(text="[THINK]internal reasoning[/THINK]Final answer", token_ids=[1, 2, 3])
+            return [SimpleNamespace(outputs=[comp], prompt_token_ids=list(range(1024)), num_cached_tokens=960, metrics=None)]
+
+    be.llm = StubNano()
+    q = QasperQuery(0, 0, "p0", "Doc body", 0, 0, "Q1?", ["Final answer"], False, False, 1024)
+    out = be.generate(q, enable_prefix_cache=True)
+    assert out.answer_text == "Final answer"
+    assert out.prefix_hit is True

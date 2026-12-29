@@ -909,13 +909,16 @@ def build_vllm_prompt_parts(
     for Mistral/Ministral checkpoints so APC shares 100% of document prefix blocks cleanly.
     """
     mlow = model_name.lower()
-    if "mistral" in mlow or "ministral" in mlow:
+    if "mistral" in mlow or "ministral" in mlow or "nemochonk" in mlow:
         prefix_prompt = (
             f"[INST] {salt}You are a concise QA assistant. "
             "Answer directly in one short phrase or sentence using only the document.\n\n"
             f"Document:\n{paper_text}\n\n"
         )
-        full_prompt = f"{prefix_prompt}Question: {question_text} [/INST]"
+        if "nemochonk" in mlow:
+            full_prompt = f"{prefix_prompt}Question: {question_text} [/INST][THINK][/THINK]"
+        else:
+            full_prompt = f"{prefix_prompt}Question: {question_text} [/INST]"
         stop_strings = ["</s>", "[/INST]"]
         return prefix_prompt, full_prompt, stop_strings
 
@@ -942,11 +945,17 @@ def compute_exact_vllm_kv_blocks(
     prefix_cap: int,
     block_size: int = 16,
     extra_doc_fraction: float = 0.15,
+    mistral_native_format: bool = False,
 ) -> tuple[int, list[int]]:
     """Compute exact PagedAttention block budget for prefix_cap documents using the real model tokenizer."""
-    from transformers import AutoTokenizer  # type: ignore
+    if mistral_native_format or "nemochonk" in model_name.lower():
+        from vllm.transformers_utils.tokenizer import get_tokenizer  # type: ignore
 
-    tok = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+        tok = get_tokenizer(model_name, tokenizer_mode="mistral", trust_remote_code=True)
+    else:
+        from transformers import AutoTokenizer  # type: ignore
+
+        tok = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
     doc_tok_lens = []
     for p in papers:
         prefix_prompt, _, _ = build_vllm_prompt_parts(model_name, "[run=0] ", p["paper_text"], "")
@@ -976,6 +985,7 @@ class VLLMBackend:
         max_model_len: int = 8192,
         kv_cache_blocks: int | None = None,
         block_size: int = 16,
+        mistral_native_format: bool = False,
     ) -> None:
         from vllm import LLM, SamplingParams  # type: ignore
 
@@ -987,6 +997,7 @@ class VLLMBackend:
         self._call_seq = 0
         self._shadow_lru = PrefixCacheLRU(prefix_cap)
 
+        use_mistral_fmt = mistral_native_format or ("nemochonk" in model_name.lower())
         llm_kwargs: dict[str, Any] = {
             "model": model_name,
             "enable_prefix_caching": True,
@@ -996,9 +1007,21 @@ class VLLMBackend:
             "trust_remote_code": True,
             "dtype": "auto",
         }
+        if use_mistral_fmt:
+            llm_kwargs["tokenizer_mode"] = "mistral"
+            llm_kwargs["config_format"] = "mistral"
+            llm_kwargs["load_format"] = "mistral"
         if kv_cache_blocks is not None and kv_cache_blocks > 0:
             llm_kwargs["num_gpu_blocks_override"] = kv_cache_blocks
-        self.llm = LLM(**llm_kwargs)
+        try:
+            self.llm = LLM(**llm_kwargs)
+        except ValueError as exc:
+            if use_mistral_fmt and "num_gpu_blocks_override" in llm_kwargs:
+                print(f"[VLLMBackend] Hybrid cache-group override retry ({exc}); scaling block budget 2x...", file=sys.stderr, flush=True)
+                llm_kwargs["num_gpu_blocks_override"] = int(llm_kwargs["num_gpu_blocks_override"]) * 2
+                self.llm = LLM(**llm_kwargs)
+            else:
+                raise
 
     def reset_prefix_cache(self) -> None:
         # Incrementing epoch salt guarantees zero KV block carryover between configurations/seeds
@@ -1031,7 +1054,7 @@ class VLLMBackend:
 
         req_out = outputs[0]
         comp = req_out.outputs[0]
-        ans_text = re.sub(r"<think>.*?(?:</think>|$)", "", comp.text, flags=re.DOTALL).strip()
+        ans_text = re.sub(r"(?:<think>.*?(?:</think>|$)|\[THINK\].*?(?:\[/THINK\]|$))", "", comp.text, flags=re.DOTALL).strip()
         prompt_toks = len(req_out.prompt_token_ids) if getattr(req_out, "prompt_token_ids", None) else query.prefix_tokens_est
         out_toks = len(comp.token_ids) if getattr(comp, "token_ids", None) else max(1, len(ans_text.split()))
 
@@ -1315,6 +1338,7 @@ def main() -> None:
     parser.add_argument("--vllm-max-model-len", type=int, default=8192, help="vLLM max_model_len")
     parser.add_argument("--vllm-kv-blocks", type=int, default=None, help="Optional vLLM num_gpu_blocks_override to bound prefix cache capacity")
     parser.add_argument("--vllm-auto-kv-blocks", action="store_true", help="Auto-size vLLM KV blocks to hold ~(prefix_cap + 0.35) papers so large GPUs (L40S/A100/H100) exhibit realistic KV capacity pressure")
+    parser.add_argument("--vllm-mistral-format", action="store_true", help="Pass tokenizer_mode/config_format/load_format=mistral (for Mistral 5 NemoChonk)")
     parser.add_argument("--model", default="Qwen/Qwen3-1.7B")
     parser.add_argument("--workload", choices=["uniform", "changing_popularity", "predictable_sequences"], default="predictable_sequences")
     parser.add_argument("--n-requests", type=int, default=260)
@@ -1358,6 +1382,7 @@ def main() -> None:
                 prefix_cap=args.prefix_cap,
                 block_size=16,
                 extra_doc_fraction=0.15,
+                mistral_native_format=args.vllm_mistral_format,
             )
             print(
                 f"[vLLM] Exact KV cache budget: {kv_blocks} blocks @ block_size=16 "
@@ -1372,6 +1397,7 @@ def main() -> None:
             max_model_len=args.vllm_max_model_len,
             kv_cache_blocks=kv_blocks,
             block_size=16,
+            mistral_native_format=args.vllm_mistral_format,
         )
     else:
         if args.dataset == "narrativeqa":

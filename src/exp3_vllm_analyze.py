@@ -295,6 +295,8 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
         ("Mistral-Nemo-12B NarrativeQA", "mistral12b_narrativeqa", "exp3_narrativeqa_vllm_*.csv", "exp3_mistral12b_narrativeqa_paired_stats.csv"),
         ("Mistral-Small-24B Qasper", "mistral24b_qasper", "exp3_vllm_*.csv", "exp3d_mistral24b_qasper_paired_stats.csv"),
         ("Mistral-Small-24B NarrativeQA", "mistral24b_narrativeqa", "exp3_narrativeqa_vllm_*.csv", "exp3_mistral24b_narrativeqa_paired_stats.csv"),
+        ("Mistral-5-Nano-95B-A7B Qasper", "mistral5_nano_qasper", "exp3_vllm_*.csv", "exp3d_mistral5_nano_qasper_paired_stats.csv"),
+        ("Mistral-5-Nano-95B-A7B NarrativeQA", "mistral5_nano_narrativeqa", "exp3_narrativeqa_vllm_*.csv", "exp3_mistral5_nano_narrativeqa_paired_stats.csv"),
     ]:
         mdir = v2_dir / folder
         if mdir.exists() and any(mdir.glob(pat)):
