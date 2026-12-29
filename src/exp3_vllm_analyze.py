@@ -290,6 +290,28 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
                     l_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
         pd.DataFrame(l_stats).to_csv(out_analysis / "exp3_narrativeqa_8b_14k_paired_stats.csv", index=False)
 
+    for tag, folder, pat, out_csv in [
+        ("Mistral-Small-24B Qasper", "mistral24b_qasper", "exp3_vllm_*.csv", "exp3d_mistral24b_qasper_paired_stats.csv"),
+        ("Mistral-Small-24B NarrativeQA", "mistral24b_narrativeqa", "exp3_narrativeqa_vllm_*.csv", "exp3_mistral24b_narrativeqa_paired_stats.csv"),
+    ]:
+        mdir = v2_dir / folder
+        if mdir.exists() and any(mdir.glob(pat)):
+            print(f"\n========================================================================")
+            print(f"9. CROSS-FAMILY 24B SCALE-UP: {tag.upper()} (vLLM APC)")
+            print("========================================================================")
+            df_m = pd.concat([pd.read_csv(p) for p in sorted(mdir.glob(pat))], ignore_index=True)
+            m_stats = []
+            for wl in sorted(df_m["workload"].unique()):
+                sub = df_m[df_m["workload"] == wl]
+                print(f"\n--- {tag} | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
+                print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
+                for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
+                    fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
+                    for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
+                        bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
+                        m_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+            pd.DataFrame(m_stats).to_csv(out_analysis / out_csv, index=False)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Analyze Duke CSL vLLM APC GPU suites.")
