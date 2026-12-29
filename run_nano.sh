@@ -13,15 +13,19 @@ mkdir -p "$HF_HOME" "$UV_CACHE_DIR" logs
 module load uv 2>/dev/null || true
 
 if [ ! -x "$VENV_DIR/bin/python" ]; then
-  echo ">>> [0/2] Creating isolated vLLM-nightly venv in $VENV_DIR..."
+  echo ">>> [0a/2] Creating isolated Python 3.12 venv in $VENV_DIR..."
   uv venv --python 3.12 "$VENV_DIR"
+fi
+
+if ! "$VENV_DIR/bin/python" -c "import vllm, mistral_common, sentence_transformers, datasets, numba, pynvml" 2>/dev/null; then
+  echo ">>> [0b/2] Installing vLLM nightly + deps into $VENV_DIR..."
   uv pip install --python "$VENV_DIR/bin/python" \
     --prerelease=allow \
     --index-strategy unsafe-best-match \
     --extra-index-url https://wheels.vllm.ai/nightly \
     vllm mistral-common sentence-transformers datasets numba scipy pandas pynvml
 else
-  echo ">>> [0/2] Reusing existing $VENV_DIR"
+  echo ">>> [0/2] Reusing complete $VENV_DIR"
 fi
 
 source "$VENV_DIR/bin/activate"
