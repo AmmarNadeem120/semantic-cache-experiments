@@ -14,7 +14,7 @@ mkdir -p logs results/exp3_vllm_csl_v4/mistral5_nano_qasper "/usr/project/xtmp/$
 echo "=== Flagship MoE Mistral 5 Nano (Qasper): $MISTRAL_MODEL ==="
 nvidia-smi --query-gpu=name,memory.total,power.limit --format=csv
 module load cuda/cuda-12.9 2>/dev/null || true
-source "$HOME/.venvs/semcache/bin/activate"
+source "/usr/project/xtmp/$USER/venv_nano/bin/activate"
 export HF_HOME="/usr/project/xtmp/$USER/hf_cache"
 export TOKENIZERS_PARALLELISM=false
 export VLLM_USE_FLASHINFER_SAMPLER=0

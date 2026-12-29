@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
-# Pre-flight check + queue Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) on 1x Blackwell RTX PRO 6000
-# Verifies vLLM mistral config_format + mistral_common tokenizer support BEFORE submitting!
+# Build an isolated vLLM-nightly venv in /usr/project/xtmp/$USER/venv_nano (zero touch to ~/.venvs/semcache or $HOME quota!),
+# verify Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) ModelConfig + tokenizer, then queue both Blackwell jobs!
 set -euo pipefail
-source "$HOME/.venvs/semcache/bin/activate"
-export HF_HOME="/usr/project/xtmp/$USER/hf_cache"
-mkdir -p "$HF_HOME"
 
-echo ">>> [1/2] Verifying vLLM mistral config_format + tokenizer support for Mistral 5 Nano..."
+XTMP_ROOT="/usr/project/xtmp/$USER"
+VENV_DIR="$XTMP_ROOT/venv_nano"
+export HF_HOME="$XTMP_ROOT/hf_cache"
+export UV_CACHE_DIR="$XTMP_ROOT/uv_cache"
+export UV_LINK_MODE=copy
+mkdir -p "$HF_HOME" "$UV_CACHE_DIR" logs
+
+module load uv 2>/dev/null || true
+
+if [ ! -x "$VENV_DIR/bin/python" ]; then
+  echo ">>> [0/2] Creating isolated vLLM-nightly venv in $VENV_DIR..."
+  uv venv --python 3.12 "$VENV_DIR"
+  uv pip install --python "$VENV_DIR/bin/python" \
+    --prerelease=allow \
+    --index-strategy unsafe-best-match \
+    --extra-index-url https://wheels.vllm.ai/nightly \
+    vllm mistral-common sentence-transformers datasets numba scipy pandas pynvml
+else
+  echo ">>> [0/2] Reusing existing $VENV_DIR"
+fi
+
+source "$VENV_DIR/bin/activate"
+
+echo ">>> [1/2] Verifying vLLM-nightly ModelConfig + tokenizer for Mistral 5 Nano..."
 python3 - <<'PY'
-import sys
-try:
-    import mistral_common
-    print("  mistral_common:", getattr(mistral_common, "__version__", "installed"))
-except Exception as exc:
-    print("  ERROR: mistral_common missing:", exc, file=sys.stderr)
-    sys.exit(2)
+import vllm, mistral_common
+print("  vllm:", getattr(vllm, "__version__", "unknown"), "| mistral_common:", getattr(mistral_common, "__version__", "unknown"))
 
 from vllm.config import ModelConfig
 repo = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
