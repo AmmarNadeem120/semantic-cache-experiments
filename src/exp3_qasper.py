@@ -948,10 +948,26 @@ def compute_exact_vllm_kv_blocks(
     mistral_native_format: bool = False,
 ) -> tuple[int, list[int]]:
     """Compute exact PagedAttention block budget for prefix_cap documents using the real model tokenizer."""
-    if mistral_native_format or "nemochonk" in model_name.lower():
-        from vllm.transformers_utils.tokenizer import get_tokenizer  # type: ignore
+    def _encode_len(text: str) -> int:
+        return len(tok.encode(text))
 
-        tok = get_tokenizer(model_name, tokenizer_mode="mistral", trust_remote_code=True)
+    if mistral_native_format or "nemochonk" in model_name.lower():
+        tok = None
+        for mod_path in ("vllm.tokenizers", "vllm.transformers_utils.tokenizer"):
+            try:
+                mod = __import__(mod_path, fromlist=["get_tokenizer"])
+                tok = mod.get_tokenizer(model_name, tokenizer_mode="mistral", trust_remote_code=True)
+                break
+            except Exception:
+                continue
+        if tok is None:
+            from mistral_common.tokens.tokenizers.mistral import MistralTokenizer  # type: ignore
+
+            mtok = MistralTokenizer.from_hf_hub(model_name)
+            inner = mtok.instruct_tokenizer.tokenizer
+
+            def _encode_len(text: str) -> int:
+                return len(inner.encode(text, bos=True, eos=False))
     else:
         from transformers import AutoTokenizer  # type: ignore
 
@@ -959,7 +975,7 @@ def compute_exact_vllm_kv_blocks(
     doc_tok_lens = []
     for p in papers:
         prefix_prompt, _, _ = build_vllm_prompt_parts(model_name, "[run=0] ", p["paper_text"], "")
-        doc_tok_lens.append(len(tok.encode(prefix_prompt)))
+        doc_tok_lens.append(_encode_len(prefix_prompt))
     avg_toks = float(np.mean(doc_tok_lens))
     avg_blocks = (avg_toks + block_size - 1) / block_size
     # Budget holds strictly prefix_cap full documents + small headroom for 1 active suffix/decode (never prefix_cap + 1 docs!)

@@ -17,7 +17,6 @@ except Exception as exc:
     sys.exit(2)
 
 from vllm.config import ModelConfig
-from vllm.transformers_utils.tokenizer import get_tokenizer
 repo = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
 mc = ModelConfig(
     model=repo,
@@ -29,8 +28,21 @@ mc = ModelConfig(
     max_model_len=8192,
 )
 print("  ModelConfig OK! archs=", getattr(mc.hf_config, "architectures", None))
-tok = get_tokenizer(repo, tokenizer_mode="mistral", trust_remote_code=True)
-print("  Tokenizer OK! sample_len=", len(tok.encode("[INST] Hello [/INST][THINK][/THINK]")))
+
+tok = None
+for mod_path in ("vllm.tokenizers", "vllm.transformers_utils.tokenizer"):
+    try:
+        mod = __import__(mod_path, fromlist=["get_tokenizer"])
+        tok = mod.get_tokenizer(repo, tokenizer_mode="mistral", trust_remote_code=True)
+        print(f"  Tokenizer OK via {mod_path}! sample_len=", len(tok.encode("[INST] Hello [/INST][THINK][/THINK]")))
+        break
+    except Exception:
+        continue
+if tok is None:
+    from mistral_common.tokens.tokenizers.mistral import MistralTokenizer
+    mtok = MistralTokenizer.from_hf_hub(repo)
+    n = len(mtok.instruct_tokenizer.tokenizer.encode("[INST] Hello [/INST][THINK][/THINK]", bos=True, eos=False))
+    print("  Tokenizer OK via mistral_common! sample_len=", n)
 PY
 
 echo ""
