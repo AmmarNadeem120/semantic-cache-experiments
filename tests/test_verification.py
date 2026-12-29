@@ -396,3 +396,53 @@ def test_fair_baselines_prefix_aware_and_covercache() -> None:
         else:
             cc.on_miss(req, False, pc)
     assert 3 in cc.cache
+
+
+def test_gpu_energy_monitor_no_nameerror_and_cvd_parsing(monkeypatch) -> None:
+    """Verify GPUEnergyMonitor cleanly resolves numeric and UUID CUDA_VISIBLE_DEVICES and accumulates positive Joules."""
+    import sys
+    import time
+    from types import SimpleNamespace
+    from src.exp3_qasper import GPUEnergyMonitor
+
+    calls = []
+
+    class FakeNVML:
+        @staticmethod
+        def nvmlInit():
+            pass
+
+        @staticmethod
+        def nvmlShutdown():
+            pass
+
+        @staticmethod
+        def nvmlDeviceGetHandleByIndex(idx: int):
+            calls.append(("index", idx))
+            return ("h_idx", idx)
+
+        @staticmethod
+        def nvmlDeviceGetHandleByUUID(uuid_val):
+            calls.append(("uuid", uuid_val))
+            return ("h_uuid", uuid_val)
+
+        @staticmethod
+        def nvmlDeviceGetPowerUsage(handle):
+            return 250000  # 250 W in milliwatts
+
+        @staticmethod
+        def nvmlDeviceGetMemoryInfo(handle):
+            return SimpleNamespace(used=4 * 1024 * 1024 * 1024)
+
+    monkeypatch.setitem(sys.modules, "pynvml", FakeNVML)
+    for cvd_val, expect_kind in [("", "index"), ("2,3", "index"), ("GPU-abcd-1234", "uuid")]:
+        calls.clear()
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", cvd_val)
+        mon = GPUEnergyMonitor(device_index=0, poll_interval_sec=0.01)
+        mon.start()
+        time.sleep(0.05)
+        res = mon.stop()
+        assert res["nvml_available"] == 1.0, f"NVML failed for CUDA_VISIBLE_DEVICES={cvd_val!r}"
+        assert res["gpu_energy_joules"] > 0.0
+        assert res["gpu_peak_memory_mb"] > 0.0
+        assert calls and calls[0][0] == expect_kind

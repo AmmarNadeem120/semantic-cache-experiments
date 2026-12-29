@@ -13,6 +13,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter, OrderedDict
 import json
+import os
+import sys
 from pathlib import Path
 import re
 import string
@@ -506,23 +508,27 @@ class GPUEnergyMonitor:
 
             pynvml.nvmlInit()
             self._pynvml = pynvml
-            phys_idx = self.device_index
+            handle = None
             cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
             if cvd:
                 parts = [tok.strip() for tok in cvd.split(",") if tok.strip()]
                 if 0 <= self.device_index < len(parts):
                     sel = parts[self.device_index]
                     if sel.isdigit():
-                        phys_idx = int(sel)
+                        handle = pynvml.nvmlDeviceGetHandleByIndex(int(sel))
                     else:
-                        self._handle = pynvml.nvmlDeviceGetHandleByUUID(sel.encode("utf-8"))
-                        phys_idx = -1
-            if phys_idx >= 0:
-                self._handle = pynvml.nvmlDeviceGetHandleByIndex(phys_idx)
+                        try:
+                            handle = pynvml.nvmlDeviceGetHandleByUUID(sel)
+                        except Exception:
+                            handle = pynvml.nvmlDeviceGetHandleByUUID(sel.encode("utf-8"))
+            if handle is None:
+                handle = pynvml.nvmlDeviceGetHandleByIndex(self.device_index)
+            self._handle = handle
             self.available = True
             self._thread = threading.Thread(target=self._poll_loop, daemon=True)
             self._thread.start()
-        except Exception:
+        except Exception as exc:
+            print(f"[GPUEnergyMonitor] WARNING: NVML unavailable ({exc}); energy will be 0.0J", file=sys.stderr, flush=True)
             self.available = False
 
     def _poll_loop(self) -> None:
@@ -591,6 +597,7 @@ class VectorSemanticStore:
         self._centroids: dict[int, tuple[int, np.ndarray]] = {}
         self._next_key_id = 1
         self._vec_cache: dict[str, np.ndarray] = {}
+        self._encode_lock = threading.Lock()
 
     def reset_entries(self) -> None:
         self._entries.clear()
@@ -611,24 +618,28 @@ class VectorSemanticStore:
         cached = self._vec_cache.get(text)
         if cached is not None:
             return cached
-        if self.use_mock:
-            vec = np.zeros(256, dtype=np.float32)
-            cleaned = normalize_answer(text)
-            for tok in cleaned.split():
-                if tok in {"based", "on", "this", "research", "paper", "from", "according", "to", "authors"}:
-                    continue
-                if tok.startswith("check") or tok.isdigit() or tok == "audit":
-                    vec[hash("uniq_" + tok) % 256] += 4.0
-                else:
-                    vec[hash(tok) % 256] += 1.0
-            norm = float(np.linalg.norm(vec))
-            out = vec / norm if norm > 0 else vec
-        else:
-            assert self._model is not None
-            emb = self._model.encode([text], normalize_embeddings=True)[0]
-            out = np.asarray(emb, dtype=np.float32)
-        self._vec_cache[text] = out
-        return out
+        with self._encode_lock:
+            cached = self._vec_cache.get(text)
+            if cached is not None:
+                return cached
+            if self.use_mock:
+                vec = np.zeros(256, dtype=np.float32)
+                cleaned = normalize_answer(text)
+                for tok in cleaned.split():
+                    if tok in {"based", "on", "this", "research", "paper", "from", "according", "to", "authors"}:
+                        continue
+                    if tok.startswith("check") or tok.isdigit() or tok == "audit":
+                        vec[hash("uniq_" + tok) % 256] += 4.0
+                    else:
+                        vec[hash(tok) % 256] += 1.0
+                norm = float(np.linalg.norm(vec))
+                out = vec / norm if norm > 0 else vec
+            else:
+                assert self._model is not None
+                emb = self._model.encode([text], normalize_embeddings=True)[0]
+                out = np.asarray(emb, dtype=np.float32)
+            self._vec_cache[text] = out
+            return out
 
     def lookup(self, doc_id: int, query_vec: np.ndarray, active_keys: set[int]) -> tuple[int | None, str | None, int | None, float]:
         best_sim = -1.0

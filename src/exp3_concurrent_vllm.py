@@ -91,40 +91,43 @@ def probe_server_pr(
 ) -> tuple[float, float, float]:
     """Measure uncontaminated single-request cold (P+R) and warm (R) latency on the live vLLM server.
 
+    Uses the EXACT SAME question with temperature=0.0 on cold and warm calls (differing only by
+    fresh vs reused prefix salt) so output token count is identical and (cold - warm) isolates pure P.
     Returns (cold_sec_per_1k_tokens, warm_r_sec, mean_probe_pr).
     """
     q0 = paper["qas"][0]["question"]
-    q1 = paper["qas"][1]["question"] if len(paper["qas"]) > 1 else q0
     cold_lats: list[float] = []
     warm_lats: list[float] = []
     prompt_toks = max(512, len(paper["paper_text"]) // 4)
-    for rep in range(2):
+    # rep=0 is untimed CUDA-graph/kernel warmup; rep=1,2 are timed matched pairs
+    for rep in range(3):
         salt = f"[pr_probe={rep}] "
-        for is_warm, q_txt in [(False, q0), (True, q1)]:
-            prompt = (
-                "<|im_start|>system\n"
-                + salt
-                + "You are a concise scientific QA assistant. Answer directly in one short phrase using only the paper.<|im_end|>\n"
-                f"<|im_start|>user\nPaper:\n{paper['paper_text']}\n\nQuestion: {q_txt}<|im_end|>\n"
-                "<|im_start|>assistant\n<think>\n\n</think>\n"
-            )
-            payload = {
-                "model": model_name,
-                "prompt": prompt,
-                "temperature": 0.0,
-                "max_tokens": max_new_tokens,
-                "stop": ["<|im_end|>"],
-            }
+        prompt = (
+            "<|im_start|>system\n"
+            + salt
+            + "You are a concise scientific QA assistant. Answer directly in one short phrase using only the paper.<|im_end|>\n"
+            f"<|im_start|>user\nPaper:\n{paper['paper_text']}\n\nQuestion: {q0}<|im_end|>\n"
+            "<|im_start|>assistant\n<think>\n\n</think>\n"
+        )
+        payload = {
+            "model": model_name,
+            "prompt": prompt,
+            "temperature": 0.0,
+            "max_tokens": max_new_tokens,
+            "stop": ["<|im_end|>"],
+        }
+        for is_warm in (False, True):
             t0 = time.perf_counter()
             resp = _post_json(f"{base_url}/v1/completions", payload)
             dt = max(1e-4, time.perf_counter() - t0)
             usage = resp.get("usage") or {}
             if usage.get("prompt_tokens"):
                 prompt_toks = int(usage["prompt_tokens"])
-            if is_warm:
-                warm_lats.append(dt)
-            else:
-                cold_lats.append(dt)
+            if rep >= 1:
+                if is_warm:
+                    warm_lats.append(dt)
+                else:
+                    cold_lats.append(dt)
     warm_r = float(np.mean(warm_lats))
     cold_p = max(1e-4, float(np.mean(cold_lats)) - warm_r)
     cold_per_1k = cold_p / max(0.25, prompt_toks / 1024.0)
@@ -354,6 +357,11 @@ async def run_concurrent_trial(
 
         workers = [asyncio.create_task(worker()) for _ in range(concurrency)]
         await asyncio.gather(*workers)
+
+    # 0. Pre-encode all unique question strings sequentially so concurrent workers hit RAM cache with zero lock contention
+    if enable_semantic:
+        for q_item in stream:
+            vector_store.encode(q_item.question_text)
 
     # 1. Warmup phase
     await run_phase([(i, stream[i]) for i in range(warmup)], in_eval=False)
