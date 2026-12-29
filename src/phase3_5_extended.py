@@ -62,9 +62,17 @@ def make_policy(tag: str, semantic_cap: int, prefix_cap: int, window_size: int, 
             prefix_cap=prefix_cap,
             window_size=window_size,
             seed=seed,
-            margin_p_mult=2.0,
-            enable_block_swaps=True,
-            require_recent_nonharm=True,
+            margin_p_mult=1.0,
+            enable_block_swaps=False,
+            require_recent_nonharm=False,
+            eval_interval=eval_interval,
+        )
+    if tag == "counterfactual_direct":
+        return POLICY_REGISTRY[tag](
+            semantic_cap=semantic_cap,
+            prefix_cap=prefix_cap,
+            window_size=window_size,
+            seed=seed,
             eval_interval=eval_interval,
         )
     return POLICY_REGISTRY[tag](

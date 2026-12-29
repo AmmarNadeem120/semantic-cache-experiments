@@ -425,7 +425,7 @@ def build_qasper_request_stream(
         q_str = unique_templates[tmpl_idx]
         if cycle_num > 0:
             q_str = f"In section {cycle_num + 2} of the appendix, {q_str[0].lower()}{q_str[1:]}"
-        return q_str, [papers[doc_idx]["qas"][0]["answers"][0]]
+        return q_str, []
 
     doc_q_cursor = [0] * n_docs
     t = 0
@@ -506,7 +506,19 @@ class GPUEnergyMonitor:
 
             pynvml.nvmlInit()
             self._pynvml = pynvml
-            self._handle = pynvml.nvmlDeviceGetHandleByIndex(self.device_index)
+            phys_idx = self.device_index
+            cvd = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+            if cvd:
+                parts = [tok.strip() for tok in cvd.split(",") if tok.strip()]
+                if 0 <= self.device_index < len(parts):
+                    sel = parts[self.device_index]
+                    if sel.isdigit():
+                        phys_idx = int(sel)
+                    else:
+                        self._handle = pynvml.nvmlDeviceGetHandleByUUID(sel.encode("utf-8"))
+                        phys_idx = -1
+            if phys_idx >= 0:
+                self._handle = pynvml.nvmlDeviceGetHandleByIndex(phys_idx)
             self.available = True
             self._thread = threading.Thread(target=self._poll_loop, daemon=True)
             self._thread.start()
@@ -550,6 +562,15 @@ class GPUEnergyMonitor:
 # ---------------------------------------------------------------------------
 
 class VectorSemanticStore:
+    """Document-scoped semantic cache store with strict answer-capacity enforcement.
+
+    Separates:
+      - _active_answers: stored answers ONLY for keys currently admitted in policy.cache
+        (physically deleted upon eviction so answer resurrection is impossible).
+      - _centroids: lightweight (doc_id, query_vec) cluster metadata bounded to keys
+        present in the active cache or rolling window (no answer text stored).
+    """
+
     def __init__(
         self,
         similarity_threshold: float = 0.86,
@@ -564,13 +585,27 @@ class VectorSemanticStore:
             from sentence_transformers import SentenceTransformer  # type: ignore
 
             self._model = SentenceTransformer(embedder_name, device="cpu")
+        # _entries holds ONLY active cached answers: kid -> (doc_id, vec, answer_text, canonical_key_id)
         self._entries: dict[int, tuple[int, np.ndarray, str, int]] = {}
+        # _centroids holds ONLY (doc_id, vec) for active + rolling-window cluster ID matching (zero answers)
+        self._centroids: dict[int, tuple[int, np.ndarray]] = {}
         self._next_key_id = 1
         self._vec_cache: dict[str, np.ndarray] = {}
 
     def reset_entries(self) -> None:
         self._entries.clear()
+        self._centroids.clear()
         self._next_key_id = 1
+
+    def prune_inactive(self, active_keys: set[int], window_keys: set[int] | None = None) -> None:
+        """Physically delete evicted answers from _entries and expired centroids from _centroids."""
+        for k in list(self._entries.keys()):
+            if k not in active_keys:
+                del self._entries[k]
+        keep_centroids = active_keys if window_keys is None else (active_keys | window_keys)
+        for k in list(self._centroids.keys()):
+            if k not in keep_centroids:
+                del self._centroids[k]
 
     def encode(self, text: str) -> np.ndarray:
         cached = self._vec_cache.get(text)
@@ -615,14 +650,25 @@ class VectorSemanticStore:
         return None, None, None, best_sim
 
     def register(self, doc_id: int, query_vec: np.ndarray, answer_text: str, canonical_key_id: int) -> int:
-        for k, ent in self._entries.items():
-            if ent[0] == doc_id and float(np.dot(query_vec, ent[1])) >= self.similarity_threshold:
-                return k
-        kid = self._next_key_id
-        self._next_key_id += 1
+        # Use argmax similarity across active + rolling-window centroids (never first-match)
+        best_sim = -1.0
+        best_k: int | None = None
+        for k, (c_doc, c_vec) in self._centroids.items():
+            if c_doc != doc_id:
+                continue
+            sim = float(np.dot(query_vec, c_vec))
+            if sim >= self.similarity_threshold and sim > best_sim:
+                best_sim = sim
+                best_k = k
+        if best_k is not None:
+            kid = best_k
+        else:
+            kid = self._next_key_id
+            self._next_key_id += 1
+            self._centroids[kid] = (doc_id, query_vec)
+        # Store freshly generated LLM answer transiently; caller must prune_inactive() after policy.on_miss
         self._entries[kid] = (doc_id, query_vec, answer_text, canonical_key_id)
         return kid
-
 
 # ---------------------------------------------------------------------------
 # 5. LLM Inference Backends (Exact Greedy Manual KV Loop / vLLM / Mock)
@@ -960,14 +1006,15 @@ class VLLMBackend:
             cached_in = max(0, prompt_toks - 64) if p_hit else 0
             uncached_in = prompt_toks - cached_in
 
-        # Estimate prefill vs decode split from vLLM RequestMetrics when present
+        # Read exact prefill vs decode split from vLLM RequestMetrics when exposed;
+        # never fabricate a hardcoded split when vLLM v1 offline LLM omits RequestMetrics.
         metrics = getattr(req_out, "metrics", None)
         if metrics is not None and getattr(metrics, "first_token_time", None) and getattr(metrics, "first_scheduled_time", None):
             pref_s = max(1e-4, float(metrics.first_token_time - metrics.first_scheduled_time))
             dec_s = max(1e-4, total_lat - pref_s)
         else:
-            pref_s = total_lat * (0.20 if p_hit else 0.78)
-            dec_s = max(1e-4, total_lat - pref_s)
+            pref_s = 0.0
+            dec_s = 0.0
 
         return InferenceOutput(
             answer_text=ans_text,
@@ -1027,9 +1074,9 @@ def run_exp3_config(
             prefix_cap=pref_cap,
             window_size=window_size,
             seed=seed,
-            margin_p_mult=1.5,
-            enable_block_swaps=True,
-            require_recent_nonharm=True,
+            margin_p_mult=1.0,
+            enable_block_swaps=False,
+            require_recent_nonharm=False,
         )
     else:
         policy = POLICY_REGISTRY[policy_tag](
@@ -1040,10 +1087,13 @@ def run_exp3_config(
     energy_mon = GPUEnergyMonitor(device_index=device_index)
 
     latencies: list[float] = []
+    cold_total_lats: list[float] = []
+    warm_total_lats: list[float] = []
     cold_prefill_times: list[float] = []
     warm_prefill_times: list[float] = []
     decode_times: list[float] = []
     f1_scores: list[float] = []
+    obs_prompt_toks_list: list[int] = []
     sem_hits = 0
     false_hits = 0
     llm_calls = 0
@@ -1054,10 +1104,15 @@ def run_exp3_config(
     out_toks = 0
     sim_energy_j = 0.0
     t_eval_start = None
-    # Online hardware cost-model EMAs (seconds per 1k cold prefix tokens, and warm+decode seconds)
-    ema_cold_sec_per_1k = 0.55
-    ema_base_r_sec = 0.55
+
+    # End-to-end physics online hardware calibrator (zero hardcoded prefill/decode split):
+    #   warm prefix hit total latency  == R_obs
+    #   cold prefix miss total latency == P_obs + R_obs  =>  P_obs = max(1e-4, cold_lat - ema_R)
+    ema_cold_sec_per_1k: float | None = None
+    ema_base_r_sec: float | None = None
     ema_alpha = 0.20
+    mean_prefix_toks_est = float(np.mean([q.prefix_tokens_est for q in stream])) if stream else 1024.0
+    used_p_over_r: list[float] = []
 
     for idx, q in enumerate(stream):
         in_eval = idx >= warmup
@@ -1075,11 +1130,18 @@ def run_exp3_config(
             hit_key, hit_ans, hit_canon, _ = vector_store.lookup(q.document_id, q_vec, set(policy.cache.keys()))
 
         if auto_calibrate_pr:
-            p_est = max(0.05, (q.prefix_tokens_est / 1024.0) * ema_cold_sec_per_1k)
-            r_est = max(0.05, ema_base_r_sec)
+            if ema_base_r_sec is not None and ema_cold_sec_per_1k is not None:
+                p_est = max(1e-4, (q.prefix_tokens_est / 1024.0) * ema_cold_sec_per_1k)
+                r_est = max(1e-4, ema_base_r_sec)
+            else:
+                # Neutral 1:1 prior during the first few warmup requests until both warm and cold latencies are observed
+                p_est = 1.0
+                r_est = 1.0
         else:
-            p_est = max(1.0, (q.prefix_tokens_est / 1024.0) * p_scale_per_1k)
+            p_est = max(1e-4, (q.prefix_tokens_est / 1024.0) * p_scale_per_1k)
             r_est = 1.0
+        if in_eval:
+            used_p_over_r.append(p_est / max(1e-6, r_est))
 
         if hit_key is not None and hit_ans is not None:
             req_obj = Request(q.document_id, q.question_id, hit_key, q.prefix_tokens_est, 48, idx, q.is_unique, p_est, r_est)
@@ -1091,41 +1153,70 @@ def run_exp3_config(
                 if hit_canon != q.canonical_key_id:
                     false_hits += 1
                 latencies.append(req_lat)
-                f1_scores.append(token_f1(ans, q.ground_truth_answers))
+                if q.ground_truth_answers:
+                    f1_scores.append(token_f1(ans, q.ground_truth_answers))
         else:
             inf = backend.generate(q, enable_prefix_cache=enable_prefix)
             ans = inf.answer_text
             kid = vector_store.register(q.document_id, q_vec, ans, q.canonical_key_id) if enable_semantic else -(idx + 1)
             p_hit = inf.prefix_hit
-            if auto_calibrate_pr and inf.prefill_sec > 0:
+            actual_prompt_toks = max(1, inf.uncached_input_tokens + inf.cached_input_tokens)
+            obs_prompt_toks_list.append(actual_prompt_toks)
+
+            if auto_calibrate_pr and inf.latency_sec > 0:
                 if p_hit:
-                    obs_r = max(0.05, inf.prefill_sec + inf.decode_sec)
-                    ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
+                    obs_r = max(1e-4, inf.latency_sec)
+                    if ema_base_r_sec is None:
+                        ema_base_r_sec = obs_r
+                    else:
+                        ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
                 else:
-                    obs_r = max(0.05, inf.decode_sec + 0.04)
-                    ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
-                    obs_p_per_1k = max(0.05, (inf.prefill_sec - 0.04) / max(0.5, q.prefix_tokens_est / 1024.0))
-                    ema_cold_sec_per_1k = (1.0 - ema_alpha) * ema_cold_sec_per_1k + ema_alpha * obs_p_per_1k
+                    if ema_base_r_sec is not None:
+                        obs_p_sec = max(1e-4, inf.latency_sec - ema_base_r_sec)
+                        obs_p_per_1k = obs_p_sec / max(0.25, actual_prompt_toks / 1024.0)
+                        if ema_cold_sec_per_1k is None:
+                            ema_cold_sec_per_1k = obs_p_per_1k
+                        else:
+                            ema_cold_sec_per_1k = (1.0 - ema_alpha) * ema_cold_sec_per_1k + ema_alpha * obs_p_per_1k
+                    elif inf.prefill_sec > 0 and inf.decode_sec > 0:
+                        # Only used if backend exposes exact measured split (hf_kv/mock) before first warm hit
+                        obs_r = max(1e-4, inf.decode_sec)
+                        ema_base_r_sec = obs_r
+                        obs_p_per_1k = max(1e-4, inf.prefill_sec) / max(0.25, actual_prompt_toks / 1024.0)
+                        ema_cold_sec_per_1k = obs_p_per_1k
+
             if enable_prefix:
                 shadow_prefix.access(q.document_id)
-            req_obj = Request(q.document_id, q.question_id, kid, q.prefix_tokens_est, inf.output_tokens, idx, q.is_unique, p_est, r_est)
+            req_obj = Request(q.document_id, q.question_id, kid, actual_prompt_toks, inf.output_tokens, idx, q.is_unique, p_est, r_est)
             policy.on_miss(req_obj, p_hit, shadow_prefix)
+            if enable_semantic:
+                # Strictly enforce semantic_cap in answer storage (physically delete evicted answers)
+                vector_store.prune_inactive(set(policy.cache.keys()), set(policy.window.key_counts.keys()))
+                assert len(vector_store._entries) <= sem_cap, (
+                    f"VectorSemanticStore exceeded semantic_cap: {len(vector_store._entries)} > {sem_cap}"
+                )
             req_lat = (time.perf_counter() - req_t0) if inf.simulated_energy_j == 0.0 else inf.latency_sec
             if in_eval:
                 llm_calls += 1
                 if p_hit:
                     prefix_hits += 1
-                    warm_prefill_times.append(inf.prefill_sec)
+                    warm_total_lats.append(inf.latency_sec)
+                    if inf.prefill_sec > 0:
+                        warm_prefill_times.append(inf.prefill_sec)
                 else:
                     prefix_misses += 1
-                    cold_prefill_times.append(inf.prefill_sec)
-                decode_times.append(inf.decode_sec)
+                    cold_total_lats.append(inf.latency_sec)
+                    if inf.prefill_sec > 0:
+                        cold_prefill_times.append(inf.prefill_sec)
+                if inf.decode_sec > 0:
+                    decode_times.append(inf.decode_sec)
                 uncached_in_toks += inf.uncached_input_tokens
                 cached_in_toks += inf.cached_input_tokens
                 out_toks += inf.output_tokens
                 sim_energy_j += inf.simulated_energy_j
                 latencies.append(req_lat)
-                f1_scores.append(token_f1(ans, q.ground_truth_answers))
+                if q.ground_truth_answers:
+                    f1_scores.append(token_f1(ans, q.ground_truth_answers))
 
     eval_wall_sec = max(1e-6, time.perf_counter() - (t_eval_start or time.perf_counter()))
     gpu_stats = energy_mon.stop()
@@ -1133,6 +1224,17 @@ def run_exp3_config(
     eval_n = max(1, len(stream) - warmup)
     mean_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
     correct_approx = max(1.0, float(np.sum(np.array(f1_scores) >= 0.3)))
+    mean_actual_toks = float(np.mean(obs_prompt_toks_list)) if obs_prompt_toks_list else mean_prefix_toks_est
+    if auto_calibrate_pr and ema_base_r_sec is not None and ema_cold_sec_per_1k is not None:
+        cal_pr_logged = (ema_cold_sec_per_1k * (mean_actual_toks / 1024.0)) / max(1e-4, ema_base_r_sec)
+    else:
+        cal_pr_logged = float(np.mean(used_p_over_r)) if used_p_over_r else p_scale_per_1k
+
+    mean_warm_lat = float(np.mean(warm_total_lats)) if warm_total_lats else 0.0
+    mean_cold_lat = float(np.mean(cold_total_lats)) if cold_total_lats else 0.0
+    cold_pref_logged = float(np.mean(cold_prefill_times)) if cold_prefill_times else max(0.0, mean_cold_lat - mean_warm_lat)
+    warm_pref_logged = float(np.mean(warm_prefill_times)) if warm_prefill_times else mean_warm_lat
+    dec_logged = float(np.mean(decode_times)) if decode_times else mean_warm_lat
 
     return {
         "config_id": config_id,
@@ -1150,9 +1252,9 @@ def run_exp3_config(
         "uncached_input_tokens": uncached_in_toks,
         "cached_input_tokens": cached_in_toks,
         "output_tokens": out_toks,
-        "mean_cold_prefill_sec": float(np.mean(cold_prefill_times)) if cold_prefill_times else 0.0,
-        "mean_warm_prefill_sec": float(np.mean(warm_prefill_times)) if warm_prefill_times else 0.0,
-        "mean_decode_sec": float(np.mean(decode_times)) if decode_times else 0.0,
+        "mean_cold_prefill_sec": cold_pref_logged,
+        "mean_warm_prefill_sec": warm_pref_logged,
+        "mean_decode_sec": dec_logged,
         "energy_joules": total_energy,
         "energy_per_correct_j": total_energy / correct_approx,
         "mean_f1": mean_f1,
@@ -1160,9 +1262,8 @@ def run_exp3_config(
         "throughput_rps": eval_n / eval_wall_sec,
         "optimizer_cpu_ms": policy.optimizer_time_sec * 1000.0,
         "gpu_peak_memory_mb": gpu_stats["gpu_peak_memory_mb"],
-        "calibrated_p_over_r": ((ema_cold_sec_per_1k * (stream[0].prefix_tokens_est / 1024.0)) / max(0.05, ema_base_r_sec)) if auto_calibrate_pr else p_scale_per_1k,
+        "calibrated_p_over_r": cal_pr_logged,
     }
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Experiment 3: Real LLM inference validation (Qasper + Qwen3).")

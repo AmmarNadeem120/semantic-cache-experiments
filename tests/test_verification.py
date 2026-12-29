@@ -269,3 +269,130 @@ def test_vllm_backend_reset_and_generate_stub() -> None:
     assert out.prefix_hit is True
     assert out.cached_input_tokens == 1900
     assert out.uncached_input_tokens == 100
+
+
+def test_zero_resurrection_and_strict_capacity() -> None:
+    """Verify Version C NEVER resurrects evicted answers: at most req.key_id is admitted on any miss."""
+    from src.models import PrefixCacheLRU
+    from src.policies import CoordinatedCounterfactualPolicy
+    from src.workloads import generate_exp2_workload
+
+    reqs = generate_exp2_workload("changing_popularity", n_requests=1500, n_docs=8, questions_per_doc=4, seed=77)
+    pol = CoordinatedCounterfactualPolicy(semantic_cap=16, prefix_cap=4, window_size=256, seed=77, enable_block_swaps=True)
+    pc = PrefixCacheLRU(4)
+    for req in reqs:
+        if pol.is_hit(req.key_id):
+            pol.on_hit(req)
+        else:
+            before = set(pol.cache.keys())
+            p_hit = pc.access(req.document_id)
+            pol.on_miss(req, p_hit, pc)
+            after = set(pol.cache.keys())
+            added = after - before
+            assert len(after) <= 16
+            assert added <= {req.key_id}, f"Answer resurrection detected: added={added} on req.key_id={req.key_id}"
+
+
+def test_end_to_end_physics_pr_calibration() -> None:
+    """Verify --auto-calibrate-pr accurately recovers both low (0.25) and high (3.0) true P/R without RequestMetrics."""
+    from src.exp3_qasper import (
+        InferenceBackend,
+        InferenceOutput,
+        QasperQuery,
+        VectorSemanticStore,
+        build_qasper_request_stream,
+        make_synthetic_qasper_papers,
+        run_exp3_config,
+    )
+    from src.models import PrefixCacheLRU
+
+    class FixedLatBackend(InferenceBackend):
+        def __init__(self, warm_s: float, cold_extra_s: float) -> None:
+            self.warm_s = warm_s
+            self.cold_extra_s = cold_extra_s
+            self.lru = PrefixCacheLRU(4)
+
+        def reset_prefix_cache(self) -> None:
+            self.lru = PrefixCacheLRU(4)
+
+        def generate(self, query: QasperQuery, enable_prefix_cache: bool) -> InferenceOutput:
+            p_hit = self.lru.access(query.document_id) if enable_prefix_cache else False
+            lat = self.warm_s if p_hit else (self.warm_s + self.cold_extra_s)
+            toks = 4096
+            return InferenceOutput(
+                answer_text="test answer",
+                latency_sec=lat,
+                prefill_sec=0.0,  # Simulates vLLM v1 offline LLM with metrics=None
+                decode_sec=0.0,
+                uncached_input_tokens=64 if p_hit else toks,
+                cached_input_tokens=toks - 64 if p_hit else 0,
+                output_tokens=20,
+                prefix_hit=p_hit,
+                simulated_energy_j=lat * 200.0,
+            )
+
+    papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+    stream = build_qasper_request_stream(papers, n_requests=120, workload_mode="uniform", seed=42)
+
+    for warm_s, cold_extra_s, expected_pr in [(0.40, 0.10, 0.25), (0.20, 0.60, 3.00)]:
+        vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+        row = run_exp3_config(
+            config_id="I_coordinated_counterfactual",
+            policy_tag="counterfactual_coordinated",
+            enable_semantic=True,
+            enable_prefix=True,
+            stream=stream,
+            backend=FixedLatBackend(warm_s=warm_s, cold_extra_s=cold_extra_s),
+            vector_store=vstore,
+            warmup=30,
+            seed=42,
+            auto_calibrate_pr=True,
+        )
+        assert abs(row["calibrated_p_over_r"] - expected_pr) < 0.05, (
+            f"Expected cal_PR~{expected_pr}, got {row['calibrated_p_over_r']:.3f}"
+        )
+        assert len(vstore._entries) <= 16
+
+
+def test_adversarial_nearmisses_distinct() -> None:
+    """Verify injected adversarial near-misses on the same document are distinct (never self-cache at sim=1.0)."""
+    from src.exp3_qasper import build_qasper_request_stream, make_synthetic_qasper_papers
+    from src.exp3_threshold_sensitivity import inject_adversarial_nearmisses
+
+    papers = make_synthetic_qasper_papers(n_docs=8, q_per_doc=5)
+    base = build_qasper_request_stream(papers, n_requests=400, workload_mode="uniform", seed=42)
+    adv = inject_adversarial_nearmisses(base, rate=0.50, seed=1041)
+    by_doc: dict[int, list[str]] = {}
+    for q in adv:
+        if q.question_id == -2:
+            by_doc.setdefault(q.document_id, []).append(q.question_text)
+    assert sum(len(v) for v in by_doc.values()) >= 20
+    for d, texts in by_doc.items():
+        assert len(texts) == len(set(texts)), f"Duplicate adversarial text on doc {d}"
+
+
+def test_fair_baselines_prefix_aware_and_covercache() -> None:
+    """Verify PrefixAwareBaseline uses pre-access prefix_hit and CoverCache evaluates same-doc swaps fairly."""
+    from src.models import PrefixCacheLRU, Request
+    from src.policies import CoverCachePolicy, PrefixAwareBaselinePolicy
+
+    pa = PrefixAwareBaselinePolicy(semantic_cap=1, prefix_cap=1, window_size=64, seed=0)
+    pc = PrefixCacheLRU(1)
+    r1 = Request(0, 0, 10, 4000, 32, 0, False, 4.0, 1.0)
+    pc.access(0)
+    pa.on_miss(r1, False, pc)
+    r2 = Request(1, 0, 20, 4000, 32, 1, False, 4.0, 1.0)
+    pc.access(1)
+    pa.window.append(r2)
+    sc_cold = pa._score(20, 1, False)
+    sc_warm = pa._score(20, 1, True)
+    assert sc_cold > sc_warm
+
+    cc = CoverCachePolicy(semantic_cap=2, prefix_cap=1, window_size=64, seed=0)
+    for t, k in enumerate([1, 1, 2, 2, 3, 3, 3]):
+        req = Request(0, k, k, 4000, 32, t, False, 4.0, 1.0)
+        if cc.is_hit(k):
+            cc.on_hit(req)
+        else:
+            cc.on_miss(req, False, pc)
+    assert 3 in cc.cache

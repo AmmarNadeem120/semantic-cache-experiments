@@ -32,19 +32,27 @@ class RollingWindow:
         self._write_idx = 0
         self._size = 0
         self.key_counts: Counter[int] = Counter()
+        self.key_to_doc: dict[int, int] = {}
         self.doc_recurring_counts: Counter[int] = Counter()
 
     def append(self, req: Request) -> None:
         if self._size == self.max_len:
             old_key = int(self._keys[self._write_idx])
             old_doc = int(self._docs[self._write_idx])
-            self.key_counts[old_key] -= 1
-            if self.key_counts[old_key] <= 0:
+            prev_old = self.key_counts[old_key]
+            new_old = prev_old - 1
+            if new_old <= 0:
                 del self.key_counts[old_key]
-            if old_key >= 0:
+                self.key_to_doc.pop(old_key, None)
+            else:
+                self.key_counts[old_key] = new_old
+            # Strictly online recurring count: keys observed >= 2 times in window
+            if prev_old >= 3:
                 self.doc_recurring_counts[old_doc] -= 1
-                if self.doc_recurring_counts[old_doc] <= 0:
-                    del self.doc_recurring_counts[old_doc]
+            elif prev_old == 2:
+                self.doc_recurring_counts[old_doc] -= 2
+            if self.doc_recurring_counts.get(old_doc, 0) <= 0:
+                self.doc_recurring_counts.pop(old_doc, None)
         else:
             self._size += 1
 
@@ -52,8 +60,13 @@ class RollingWindow:
         self._keys[self._write_idx] = req.key_id
         self._P[self._write_idx] = req.prefix_cost
         self._R[self._write_idx] = req.base_cost
-        self.key_counts[req.key_id] += 1
-        if req.key_id >= 0:
+        prev_new = self.key_counts.get(req.key_id, 0)
+        new_cnt = prev_new + 1
+        self.key_counts[req.key_id] = new_cnt
+        self.key_to_doc[req.key_id] = req.document_id
+        if new_cnt == 2:
+            self.doc_recurring_counts[req.document_id] += 2
+        elif new_cnt > 2:
             self.doc_recurring_counts[req.document_id] += 1
 
         self._write_idx = (self._write_idx + 1) % self.max_len
@@ -242,21 +255,20 @@ class PrefixAwareBaselinePolicy(BaseSemanticPolicy):
         self._doc_miss_ema[req.document_id] = (1.0 - self._alpha) * prev + self._alpha * miss_obs
         super().on_miss(req, prefix_hit, prefix_cache)
 
-    def _score(self, key_id: int, doc_id: int, prefix_cache: PrefixCacheLRU) -> float:
+    def _score(self, key_id: int, doc_id: int, is_resident: bool) -> float:
         freq = self.window.key_counts.get(key_id, 0)
         p_cost, r_cost = self._key_costs.get(key_id, (4.0, 1.0))
         p_miss = self._doc_miss_ema.get(doc_id, 0.5)
-        # Additionally discount if currently resident in prefix cache
-        residency_factor = 0.5 if prefix_cache.contains(doc_id) else 1.0
+        residency_factor = 0.5 if is_resident else 1.0
         expected_cost = r_cost + (p_miss * residency_factor) * p_cost
         return freq * expected_cost
 
     def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
-        cand_score = self._score(req.key_id, req.document_id, prefix_cache)
+        cand_score = self._score(req.key_id, req.document_id, prefix_hit)
         min_key = None
         min_score = float("inf")
         for k, d in self.cache.items():
-            sc = self._score(k, d, prefix_cache)
+            sc = self._score(k, d, prefix_cache.contains(d))
             if sc < min_score:
                 min_score = sc
                 min_key = k
@@ -302,7 +314,7 @@ class StaticConcentrationPolicy(BaseSemanticPolicy):
     def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
         counts = self.window.key_counts
         cand_freq = counts.get(req.key_id, 0)
-        if cand_freq <= 1:
+        if cand_freq <= 1 and not any(counts.get(k, 0) == 0 for k in self.cache):
             return False
 
         targets = self._target_docs()
@@ -341,11 +353,17 @@ class CounterfactualDirectPolicy(BaseSemanticPolicy):
         window_size: int = 512,
         seed: int = 0,
         use_jit: bool = True,
+        eval_interval: int = 1,
     ) -> None:
         super().__init__(semantic_cap, prefix_cap, window_size, seed)
         self.use_jit = use_jit
+        self.eval_interval = max(1, eval_interval)
+        self._miss_counter = 0
 
     def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        self._miss_counter += 1
+        if self.eval_interval > 1 and (self._miss_counter % self.eval_interval != 0):
+            return False
         cache_keys_list = list(self.cache.keys())
         if self.use_jit:
             r_docs, r_keys, r_ps, r_rs, start_idx, size = self.window.ring_view()
@@ -433,25 +451,27 @@ class CoverCachePolicy(BaseSemanticPolicy):
     def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
         counts = self.window.key_counts
         cand_freq = counts.get(req.key_id, 0)
-        if cand_freq <= 1:
+        if cand_freq <= 1 and not any(counts.get(k, 0) == 0 for k in self.cache):
             return False
 
         doc_counts = self.doc_distribution()
         cand_doc_existing = doc_counts.get(req.document_id, 0)
-        cand_score = cand_freq / (1.0 + cand_doc_existing)
 
-        min_key = None
-        min_score = float("inf")
+        best_victim = None
+        best_gain = 1e-9
         for k, d in self.cache.items():
-            # Marginal coverage contribution of keeping k given the remaining cached entries
-            others_in_doc = max(0, doc_counts.get(d, 1) - 1)
-            sc = counts.get(k, 0) / (1.0 + others_in_doc)
-            if sc < min_score:
-                min_score = sc
-                min_key = k
+            others_in_victim_doc = max(0, doc_counts.get(d, 1) - 1)
+            victim_marginal = counts.get(k, 0) / (1.0 + others_in_victim_doc)
+            # If replacing an entry on the same document, post-eviction count on req's doc is cand_doc_existing - 1
+            cand_others = max(0, cand_doc_existing - 1) if d == req.document_id else cand_doc_existing
+            cand_marginal = cand_freq / (1.0 + cand_others)
+            gain = cand_marginal - victim_marginal
+            if gain > best_gain:
+                best_gain = gain
+                best_victim = k
 
-        if min_key is not None and cand_score > min_score + 1e-9:
-            del self.cache[min_key]
+        if best_victim is not None:
+            del self.cache[best_victim]
             self.cache[req.key_id] = req.document_id
             return True
         return False
@@ -460,10 +480,13 @@ class CoverCachePolicy(BaseSemanticPolicy):
 class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
     """Version C (Proposed Complete Architecture): Coordinated Counterfactual Cache Optimizer.
 
-    Extends raw single-slot counterfactual replay (Version B) with three principled mechanisms:
-      1. Document-block counterfactual candidates to escape two-basin non-convexity on skewed workloads.
-      2. Variance-scaled hysteresis margin to suppress winner's-curse replay overfitting.
-      3. Split-window recency consistency check to preserve fast adaptation under non-stationary shifts.
+    Extends raw single-slot counterfactual replay (Version B) with three strictly online,
+    zero-resurrection mechanisms:
+      1. Planned document-block migration: simulates multi-slot document transitions over
+         frequently recurring window keys to escape two-basin non-convexity, then executes
+         them strictly 1-by-1 on real cache misses (never resurrecting evicted answers).
+      2. Window-mean variance-scaled hysteresis margin to suppress replay overfitting.
+      3. Split-window recency consistency check to preserve fast adaptation under shifts.
     Also supports asynchronous/periodic optimization via eval_interval >= 1.
     """
 
@@ -473,11 +496,11 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
         self,
         semantic_cap: int,
         prefix_cap: int,
-        window_size: int = 1024,
+        window_size: int = 512,
         seed: int = 0,
-        margin_p_mult: float = 2.0,
-        enable_block_swaps: bool = True,
-        require_recent_nonharm: bool = True,
+        margin_p_mult: float = 1.0,
+        enable_block_swaps: bool = False,
+        require_recent_nonharm: bool = False,
         eval_interval: int = 1,
     ) -> None:
         super().__init__(semantic_cap, prefix_cap, window_size, seed)
@@ -486,30 +509,40 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
         self.require_recent_nonharm = require_recent_nonharm
         self.eval_interval = max(1, eval_interval)
         self._miss_counter = 0
-        self._doc_known_keys: dict[int, set[int]] = {}
-
-    def on_hit(self, req: Request) -> None:
-        if req.key_id >= 0:
-            self._doc_known_keys.setdefault(req.document_id, set()).add(req.key_id)
-        super().on_hit(req)
-
-    def on_miss(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> None:
-        if req.key_id >= 0:
-            self._doc_known_keys.setdefault(req.document_id, set()).add(req.key_id)
-        super().on_miss(req, prefix_hit, prefix_cache)
+        # Active planned migration: (target_doc_in, target_doc_out, expires_at_miss)
+        # Strictly admits only the single currently-missed req.key_id on each real miss.
+        self._migration_plan: tuple[int, int, int] | None = None
 
     def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
         self._miss_counter += 1
+        win_counts = self.window.key_counts
+        cand_freq = win_counts.get(req.key_id, 0)
+        has_stale = any(win_counts.get(k, 0) == 0 for k in self.cache)
+
+        # 0. Fast-path continuation of an active zero-resurrection document migration plan
+        if self.enable_block_swaps and self._migration_plan is not None:
+            plan_in, plan_out, exp_miss = self._migration_plan
+            out_keys = [k for k, d in self.cache.items() if d == plan_out]
+            if self._miss_counter > exp_miss or not out_keys:
+                self._migration_plan = None
+            elif req.document_id == plan_in and (cand_freq >= 2 or has_stale):
+                # Admit ONLY the current miss (which paid a real LLM call), evicting coldest slot of plan_out
+                victim = min(out_keys, key=lambda k: win_counts.get(k, 0))
+                del self.cache[victim]
+                self.cache[req.key_id] = req.document_id
+                if len(out_keys) <= 1:
+                    self._migration_plan = None
+                return True
+
         if self.eval_interval > 1 and (self._miss_counter % self.eval_interval != 0):
             return False
 
-        win_counts = self.window.key_counts
-        if req.key_id < 0 or win_counts.get(req.key_id, 0) <= 1:
-            has_stale = any(win_counts.get(k, 0) == 0 for k in self.cache)
-            if not has_stale:
-                return False
+        if cand_freq <= 1 and not has_stale:
+            return False
 
         r_docs, r_keys, r_ps, r_rs, start_idx, size = self.window.ring_view()
+        if size <= 0:
+            return False
         cache_keys_list = list(self.cache.keys())
         cache_arr = np.asarray(cache_keys_list, dtype=np.int32)
 
@@ -517,27 +550,31 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
             r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
         )
 
-        # 1. Best single-slot counterfactual swap
+        # 1. Best single-slot counterfactual swap (admits req.key_id, evicts best_single_victim)
         best_single_idx = int(np.argmin(full_costs))
         best_cost = float(full_costs[best_single_idx])
-        best_new_set: list[tuple[int, int]] | None = None
+        best_action: tuple[str, int, int | None, np.ndarray] | None = None
         if best_cost < baseline_cost:
-            cand_pairs = [(k, d) for i, (k, d) in enumerate(self.cache.items()) if i != best_single_idx]
-            cand_pairs.append((req.key_id, req.document_id))
-            best_new_set = cand_pairs
+            victim_k = cache_keys_list[best_single_idx]
+            single_arr = np.asarray(
+                [k for i, k in enumerate(cache_keys_list) if i != best_single_idx] + [int(req.key_id)],
+                dtype=np.int32,
+            )
+            best_action = ("single", victim_k, None, single_arr)
 
-        # 2. Document-block counterfactual swap candidates
-        if self.enable_block_swaps and req.key_id >= 0:
+        # 2. Planned document-block migration evaluation (strictly over window-observed recurring keys)
+        if self.enable_block_swaps and cand_freq >= 2:
             d_in = req.document_id
-            in_known = [
-                k for k in self._doc_known_keys.get(d_in, set())
-                if k not in self.cache and win_counts.get(k, 0) >= 2
+            in_win = [
+                k
+                for k, cnt in win_counts.items()
+                if cnt >= 2 and self.window.key_to_doc.get(k) == d_in and k not in self.cache
             ]
-            in_known.sort(key=lambda k: win_counts.get(k, 0), reverse=True)
-            if req.key_id not in in_known:
-                in_known.insert(0, req.key_id)
+            in_win.sort(key=lambda k: win_counts.get(k, 0), reverse=True)
+            if req.key_id not in in_win:
+                in_win.insert(0, req.key_id)
 
-            if len(in_known) >= 2:
+            if len(in_win) >= 2:
                 by_doc: dict[int, list[int]] = {}
                 for k, d in self.cache.items():
                     if d != d_in:
@@ -545,49 +582,50 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
 
                 for d_out, out_keys in by_doc.items():
                     out_keys_sorted = sorted(out_keys, key=lambda k: win_counts.get(k, 0))
-                    swap_n = min(len(in_known), len(out_keys_sorted))
+                    swap_n = min(len(in_win), len(out_keys_sorted))
                     if swap_n < 2:
                         continue
                     evict_set = set(out_keys_sorted[:swap_n])
-                    admit_list = in_known[:swap_n]
-                    cand_pairs = [(k, d) for k, d in self.cache.items() if k not in evict_set]
-                    for ak in admit_list:
-                        cand_pairs.append((ak, d_in))
-                    cand_arr = np.asarray([k for k, _ in cand_pairs], dtype=np.int32)
+                    admit_list = in_win[:swap_n]
+                    target_keys = [k for k in cache_keys_list if k not in evict_set] + admit_list
+                    target_arr = np.asarray(target_keys, dtype=np.int32)
                     blk_cost, _, _ = eval_cache_set_ring_jit(
-                        r_docs, r_keys, r_ps, r_rs, start_idx, size, cand_arr, self.prefix_cap
+                        r_docs, r_keys, r_ps, r_rs, start_idx, size, target_arr, self.prefix_cap
                     )
                     if blk_cost < best_cost:
                         best_cost = float(blk_cost)
-                        best_new_set = cand_pairs
+                        # Execute only the first single-slot step now (evict coldest of d_out, admit ONLY req.key_id)
+                        best_action = ("plan", out_keys_sorted[0], d_out, target_arr)
 
-        # 3. Variance-scaled hysteresis margin
+        # 3. Window-mean variance-scaled hysteresis margin (unbiased under heterogeneous P)
+        mean_p = float(np.mean(r_ps[:size])) if size < r_ps.shape[0] else float(np.mean(r_ps))
         scale = float(np.sqrt(max(size, 1) / 512.0))
-        threshold = self.margin_p_mult * req.prefix_cost * scale
-        if best_new_set is None or (baseline_cost - best_cost) <= threshold:
+        threshold = self.margin_p_mult * mean_p * scale
+        if best_action is None or (baseline_cost - best_cost) <= threshold:
             return False
 
         # 4. Split-window recency consistency guard
+        kind, victim_k, plan_d_out, check_arr = best_action
         min_recent_size = min(256, max(64, self.window_size // 2))
         if self.require_recent_nonharm and size >= min_recent_size:
             half = size // 2
             buf_len = r_docs.shape[0]
             recent_start = (start_idx + (size - half)) % buf_len
-            cand_arr = np.asarray([k for k, _ in best_new_set], dtype=np.int32)
             base_recent, _, _ = eval_cache_set_ring_jit(
                 r_docs, r_keys, r_ps, r_rs, recent_start, half, cache_arr, self.prefix_cap
             )
             cand_recent, _, _ = eval_cache_set_ring_jit(
-                r_docs, r_keys, r_ps, r_rs, recent_start, half, cand_arr, self.prefix_cap
+                r_docs, r_keys, r_ps, r_rs, recent_start, half, check_arr, self.prefix_cap
             )
             if cand_recent > base_recent:
                 return False
 
-        self.cache.clear()
-        for k, d in best_new_set:
-            self.cache[k] = d
+        # Strict 1-for-1 admission: ONLY req.key_id enters cache, zero shadow resurrection
+        del self.cache[victim_k]
+        self.cache[req.key_id] = req.document_id
+        if kind == "plan" and plan_d_out is not None:
+            self._migration_plan = (req.document_id, plan_d_out, self._miss_counter + max(64, self.window_size // 2))
         return True
-
 
 POLICY_REGISTRY: dict[str, type[BaseSemanticPolicy]] = {
     "prefix_only": PrefixOnlyPolicy,

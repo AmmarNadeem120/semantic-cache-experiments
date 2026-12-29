@@ -1,14 +1,16 @@
 """Experiment 3F: Adversarial Near-Miss & Cosine Similarity Threshold Sensitivity (Section 3.2).
 
-Constructs controlled near-miss queries that share high lexical/embedding overlap with recurring
-Qasper questions while requiring genuinely different answers, and sweeps tau in {0.82..0.96}
-to quantify the exact Reliability (False Reuse / F1) vs Efficiency (Energy / Prefill Tokens) Pareto frontier.
+Constructs controlled, non-repeating near-miss queries that share high lexical/embedding overlap
+with recurring Qasper questions while requiring genuinely different answers, and sweeps
+tau in {0.82..0.96} to quantify the exact Reliability (False Reuse / F1) vs Efficiency
+(Energy / Prefill Tokens) Pareto frontier.
 """
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -37,33 +39,73 @@ ADVERSARIAL_PERTURBATIONS = [
     ("results", "failure cases"),
 ]
 
+# Distinct adversarial aspect qualifiers so no two injected near-misses on the same document
+# share verbatim text (preventing synthetic self-caching at high tau).
+ADVERSARIAL_ASPECT_QUALIFIERS = [
+    "specifically regarding failure modes in Table 1",
+    "specifically regarding negative results in ablation study 2",
+    "specifically for the out-of-domain error analysis",
+    "specifically concerning worst-case latency overhead",
+    "specifically for low-resource languages excluded from training",
+    "specifically regarding annotator disagreement cases",
+    "specifically concerning hyperparameters that failed to converge",
+    "specifically for adversarial robustness degradation",
+    "specifically regarding memory bottlenecks during inference",
+    "specifically for the weakest baseline comparison",
+    "specifically concerning data preprocessing artifacts",
+    "specifically for the smallest evaluation split",
+    "specifically regarding unverified theoretical assumptions",
+    "specifically concerning ethical limitations noted by authors",
+    "specifically for reproducibility caveats in the appendix",
+    "specifically regarding statistical variance across random seeds",
+]
+
 
 def inject_adversarial_nearmisses(stream: list[QasperQuery], rate: float = 0.10, seed: int = 123) -> list[QasperQuery]:
-    """Replace a controlled fraction of unique queries with high-overlap near-miss questions requiring different answers."""
+    """Replace a controlled fraction of unique queries with distinct high-overlap near-miss questions."""
     rng = np.random.default_rng(seed)
+    # Collect all distinct recurring questions per document
+    doc_recurring: dict[int, list[str]] = {}
+    for r in stream:
+        if not r.is_unique:
+            lst = doc_recurring.setdefault(r.document_id, [])
+            if r.question_text not in lst:
+                lst.append(r.question_text)
+
+    doc_adv_cursor: dict[int, int] = {}
     out: list[QasperQuery] = []
     for idx, q in enumerate(stream):
         if q.is_unique and rng.random() < rate:
-            # Take a recurring question from the same document and invert its target aspect
-            base_q = q.question_text
-            for r in stream:
-                if r.document_id == q.document_id and not r.is_unique:
-                    base_q = r.question_text
-                    break
+            cands = doc_recurring.get(q.document_id) or [q.question_text]
+            c_idx = doc_adv_cursor.get(q.document_id, 0)
+            doc_adv_cursor[q.document_id] = c_idx + 1
+
+            base_q = cands[c_idx % len(cands)]
             mutated = base_q
             changed = False
-            for src_w, dst_w in ADVERSARIAL_PERTURBATIONS:
+            # Rotate perturbation order per occurrence
+            p_start = c_idx % len(ADVERSARIAL_PERTURBATIONS)
+            for off in range(len(ADVERSARIAL_PERTURBATIONS)):
+                src_w, dst_w = ADVERSARIAL_PERTURBATIONS[(p_start + off) % len(ADVERSARIAL_PERTURBATIONS)]
                 if src_w in mutated.lower():
                     mutated = mutated.lower().replace(src_w, dst_w, 1)
                     changed = True
                     break
+
+            qual = ADVERSARIAL_ASPECT_QUALIFIERS[(c_idx // max(1, len(cands))) % len(ADVERSARIAL_ASPECT_QUALIFIERS)]
+            cycle = c_idx // max(1, len(cands) * len(ADVERSARIAL_ASPECT_QUALIFIERS))
             if not changed:
-                mutated = f"Unlike the main claim, what is the opposite limitation regarding: {base_q}"
+                mutated = f"{base_q.rstrip('?')} ({qual})?"
+            else:
+                mutated = f"{mutated.rstrip('?')} ({qual})?"
+            if cycle > 0:
+                mutated = f"{mutated.rstrip('?')} in experiment variant {cycle + 2}?"
+
             out.append(
                 QasperQuery(
                     q.request_id, q.document_id, q.paper_id, q.paper_text,
                     -2, -(100000 + idx), mutated,
-                    ["No, this adversarial near-miss asks about an opposite aspect not answered by the original cache entry."],
+                    [],  # No synthetic meta-sentence ground truth; F1 evaluates real benchmark questions
                     False, True, q.prefix_tokens_est,
                 )
             )
@@ -140,7 +182,8 @@ def main() -> None:
                 pd.DataFrame(rows).to_csv(out_csv, index=False)
                 print(
                     f"[Exp3F tau={tau:.2f} seed={seed} {cfg_id}] E={row['energy_joules']:.1f}J | "
-                    f"hr={row['semantic_hit_rate_pct']:.1f}% | false_hit={row['false_cache_reuse_rate_pct']:.1f}% | F1={row['mean_f1']:.3f}",
+                    f"hr={row['semantic_hit_rate_pct']:.1f}% | false_hit={row['false_cache_reuse_rate_pct']:.1f}% | "
+                    f"cal_PR={row['calibrated_p_over_r']:.2f} | F1={row['mean_f1']:.3f}",
                     flush=True,
                 )
 

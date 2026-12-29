@@ -1,6 +1,7 @@
 """Experiment 3E: Concurrent Multi-User Continuous-Batching Validation (vLLM HTTP Server + asyncio).
 
-Measures real GPU energy (NVML), throughput (RPS), P50/P95/P99 latency, and uncached prefill tokens
+Measures real GPU energy (NVML), throughput (RPS), P50/P95/P99 latency, and genuine server-side
+vLLM prefix-cache token telemetry (per-request prompt_tokens_details or Prometheus /metrics)
 under concurrent multi-user load (C = 4, 8 in-flight clients) hitting a live 'vllm serve' engine
 with Automatic Prefix Caching enabled, with our async periodic Version C optimizer (T=10 misses).
 """
@@ -52,6 +53,85 @@ def _post_json(url: str, payload: dict[str, Any], timeout: float = 120.0) -> dic
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _read_vllm_prefix_metrics(base_url: str, timeout: float = 5.0) -> tuple[float | None, float | None]:
+    """Read cumulative vLLM server Prometheus prefix-cache hit & query token totals from /metrics."""
+    try:
+        with urllib.request.urlopen(f"{base_url}/metrics", timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except Exception:
+        return None, None
+
+    hits_total: float | None = None
+    queries_total: float | None = None
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        if "prefix_cache_hits_total" in line:
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    hits_total = (hits_total or 0.0) + float(parts[-1])
+                except ValueError:
+                    pass
+        elif "prefix_cache_queries_total" in line:
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    queries_total = (queries_total or 0.0) + float(parts[-1])
+                except ValueError:
+                    pass
+    return hits_total, queries_total
+
+
+def probe_server_pr(
+    base_url: str,
+    model_name: str,
+    paper: dict[str, Any],
+    max_new_tokens: int,
+) -> tuple[float, float, float]:
+    """Measure uncontaminated single-request cold (P+R) and warm (R) latency on the live vLLM server.
+
+    Returns (cold_sec_per_1k_tokens, warm_r_sec, mean_probe_pr).
+    """
+    q0 = paper["qas"][0]["question"]
+    q1 = paper["qas"][1]["question"] if len(paper["qas"]) > 1 else q0
+    cold_lats: list[float] = []
+    warm_lats: list[float] = []
+    prompt_toks = max(512, len(paper["paper_text"]) // 4)
+    for rep in range(2):
+        salt = f"[pr_probe={rep}] "
+        for is_warm, q_txt in [(False, q0), (True, q1)]:
+            prompt = (
+                "<|im_start|>system\n"
+                + salt
+                + "You are a concise scientific QA assistant. Answer directly in one short phrase using only the paper.<|im_end|>\n"
+                f"<|im_start|>user\nPaper:\n{paper['paper_text']}\n\nQuestion: {q_txt}<|im_end|>\n"
+                "<|im_start|>assistant\n<think>\n\n</think>\n"
+            )
+            payload = {
+                "model": model_name,
+                "prompt": prompt,
+                "temperature": 0.0,
+                "max_tokens": max_new_tokens,
+                "stop": ["<|im_end|>"],
+            }
+            t0 = time.perf_counter()
+            resp = _post_json(f"{base_url}/v1/completions", payload)
+            dt = max(1e-4, time.perf_counter() - t0)
+            usage = resp.get("usage") or {}
+            if usage.get("prompt_tokens"):
+                prompt_toks = int(usage["prompt_tokens"])
+            if is_warm:
+                warm_lats.append(dt)
+            else:
+                cold_lats.append(dt)
+    warm_r = float(np.mean(warm_lats))
+    cold_p = max(1e-4, float(np.mean(cold_lats)) - warm_r)
+    cold_per_1k = cold_p / max(0.25, prompt_toks / 1024.0)
+    pr_ratio = cold_p / max(1e-4, warm_r)
+    return cold_per_1k, warm_r, pr_ratio
+
+
 async def run_concurrent_trial(
     config_id: str,
     policy_tag: str,
@@ -68,10 +148,12 @@ async def run_concurrent_trial(
     prefix_cap: int = 4,
     window_size: int = 256,
     warmup: int = 80,
-    max_new_tokens: int = 24,
+    max_new_tokens: int = 48,
     seed: int = 42,
     device_index: int = 0,
     eval_interval: int = 10,
+    calibrated_cold_per_1k: float = 0.12,
+    calibrated_warm_r: float = 0.08,
 ) -> dict[str, Any]:
     vector_store.reset_entries()
     sem_cap = semantic_cap if enable_semantic else 0
@@ -82,9 +164,9 @@ async def run_concurrent_trial(
             prefix_cap=pref_cap,
             window_size=window_size,
             seed=seed,
-            margin_p_mult=1.5,
-            enable_block_swaps=True,
-            require_recent_nonharm=True,
+            margin_p_mult=1.0,
+            enable_block_swaps=False,
+            require_recent_nonharm=False,
             eval_interval=eval_interval,
         )
     else:
@@ -104,38 +186,86 @@ async def run_concurrent_trial(
     prefix_misses = 0
     uncached_in_toks = 0
     cached_in_toks = 0
+    total_prompt_toks_eval = 0
     out_toks = 0
     sim_energy_j = 0.0
-    ema_cold_per_1k = 0.12
-    ema_r = 0.08
+    per_req_cached_seen = 0
     call_counter = 0
+
+    # Chronological arrival-order commit buffer so policy.window preserves true request ordering
+    # without blocking concurrent in-flight HTTP inference calls.
+    pending_commits: dict[int, tuple[str, Any]] = {}
+    next_commit_idx = 0
+
+    def _flush_ordered_commits() -> None:
+        nonlocal next_commit_idx
+        while next_commit_idx in pending_commits:
+            kind, data = pending_commits.pop(next_commit_idx)
+            if kind == "hit":
+                req_obj = data
+                policy.on_hit(req_obj)
+            else:
+                q_item, q_vec_item, ans_item, p_hit_item, actual_ptoks, o_toks_item, p_est_item, r_est_item = data
+                kid = (
+                    vector_store.register(q_item.document_id, q_vec_item, ans_item, q_item.canonical_key_id)
+                    if enable_semantic
+                    else -(next_commit_idx + 1)
+                )
+                if enable_prefix:
+                    shadow_prefix.access(q_item.document_id)
+                req_obj = Request(
+                    q_item.document_id,
+                    q_item.question_id,
+                    kid,
+                    actual_ptoks,
+                    o_toks_item,
+                    next_commit_idx,
+                    q_item.is_unique,
+                    p_est_item,
+                    r_est_item,
+                )
+                policy.on_miss(req_obj, p_hit_item, shadow_prefix)
+                if enable_semantic:
+                    vector_store.prune_inactive(set(policy.cache.keys()), set(policy.window.key_counts.keys()))
+                    assert len(vector_store._entries) <= sem_cap, (
+                        f"VectorSemanticStore exceeded semantic_cap: {len(vector_store._entries)} > {sem_cap}"
+                    )
+            next_commit_idx += 1
 
     async def process_one(idx: int, q: QasperQuery, in_eval: bool) -> None:
         nonlocal sem_hits, false_hits, llm_calls, prefix_hits, prefix_misses
-        nonlocal uncached_in_toks, cached_in_toks, out_toks, sim_energy_j
-        nonlocal ema_cold_per_1k, ema_r, call_counter
+        nonlocal uncached_in_toks, cached_in_toks, total_prompt_toks_eval, out_toks, sim_energy_j
+        nonlocal per_req_cached_seen, call_counter
 
         t0 = time.perf_counter()
-        q_vec = vector_store.encode(q.question_text) if enable_semantic else np.zeros(1, dtype=np.float32)
+        if enable_semantic:
+            q_vec = await asyncio.to_thread(vector_store.encode, q.question_text)
+        else:
+            q_vec = np.zeros(1, dtype=np.float32)
+
+        p_est = max(1e-4, (q.prefix_tokens_est / 1024.0) * calibrated_cold_per_1k)
+        r_est = max(1e-4, calibrated_warm_r)
 
         async with state_lock:
             hit_key, hit_ans, hit_canon = None, None, None
             if enable_semantic and len(policy.cache) > 0:
                 hit_key, hit_ans, hit_canon, _ = vector_store.lookup(q.document_id, q_vec, set(policy.cache.keys()))
-            p_est = max(0.01, (q.prefix_tokens_est / 1024.0) * ema_cold_per_1k)
-            r_est = max(0.01, ema_r)
             if hit_key is not None and hit_ans is not None:
-                policy.on_hit(Request(q.document_id, q.question_id, hit_key, q.prefix_tokens_est, 24, idx, q.is_unique, p_est, r_est))
+                req_obj = Request(q.document_id, q.question_id, hit_key, q.prefix_tokens_est, max_new_tokens, idx, q.is_unique, p_est, r_est)
+                pending_commits[idx] = ("hit", req_obj)
+                _flush_ordered_commits()
                 lat = time.perf_counter() - t0
                 if in_eval:
                     sem_hits += 1
                     if hit_canon != q.canonical_key_id:
                         false_hits += 1
                     latencies.append(lat)
-                    f1_scores.append(token_f1(hit_ans, q.ground_truth_answers))
+                    if q.ground_truth_answers:
+                        f1_scores.append(token_f1(hit_ans, q.ground_truth_answers))
                 return
             call_counter += 1
             my_call_id = call_counter
+            arrival_shadow_hit = shadow_prefix.contains(q.document_id) if enable_prefix else False
 
         # Execute concurrent LLM call outside state_lock so vLLM continuously batches in-flight misses!
         if backend_mode == "mock":
@@ -144,11 +274,13 @@ async def run_concurrent_trial(
             inf = mock_backend.generate(q, enable_prefix_cache=enable_prefix)
             ans_text = inf.answer_text
             p_hit = inf.prefix_hit
+            p_toks = inf.uncached_input_tokens + inf.cached_input_tokens
             unc_in = inf.uncached_input_tokens
             cac_in = inf.cached_input_tokens
             o_toks = inf.output_tokens
             e_sim = inf.simulated_energy_j
             lat = inf.latency_sec
+            got_per_req = True
         else:
             salt = f"[epoch={run_epoch}] " if enable_prefix else f"[epoch={run_epoch},call={my_call_id}] "
             prompt = (
@@ -178,36 +310,33 @@ async def run_concurrent_trial(
                 cac_in = int(cached_reported)
                 unc_in = max(1, p_toks - cac_in)
                 p_hit = cac_in >= max(256, int(0.5 * p_toks))
+                got_per_req = True
             else:
-                p_hit = shadow_prefix.contains(q.document_id) if enable_prefix else False
-                cac_in = max(0, p_toks - 64) if p_hit else 0
-                unc_in = p_toks - cac_in
+                p_hit = arrival_shadow_hit
+                cac_in = 0
+                unc_in = p_toks
+                got_per_req = False
             e_sim = 0.0
 
         async with state_lock:
-            kid = vector_store.register(q.document_id, q_vec, ans_text, q.canonical_key_id) if enable_semantic else -(idx + 1)
-            if enable_prefix:
-                shadow_prefix.access(q.document_id)
-            if p_hit:
-                ema_r = 0.8 * ema_r + 0.2 * max(0.01, lat)
-            else:
-                obs_p = max(0.01, lat - ema_r) / max(0.5, q.prefix_tokens_est / 1024.0)
-                ema_cold_per_1k = 0.8 * ema_cold_per_1k + 0.2 * obs_p
-            p_est = max(0.01, (q.prefix_tokens_est / 1024.0) * ema_cold_per_1k)
-            r_est = max(0.01, ema_r)
-            policy.on_miss(Request(q.document_id, q.question_id, kid, q.prefix_tokens_est, o_toks, idx, q.is_unique, p_est, r_est), p_hit, shadow_prefix)
+            pending_commits[idx] = ("miss", (q, q_vec, ans_text, p_hit, p_toks, o_toks, p_est, r_est))
+            _flush_ordered_commits()
             if in_eval:
                 llm_calls += 1
+                total_prompt_toks_eval += p_toks
+                if got_per_req:
+                    per_req_cached_seen += 1
+                    uncached_in_toks += unc_in
+                    cached_in_toks += cac_in
                 if p_hit:
                     prefix_hits += 1
                 else:
                     prefix_misses += 1
-                uncached_in_toks += unc_in
-                cached_in_toks += cac_in
                 out_toks += o_toks
                 sim_energy_j += e_sim
                 latencies.append(lat)
-                f1_scores.append(token_f1(ans_text, q.ground_truth_answers))
+                if q.ground_truth_answers:
+                    f1_scores.append(token_f1(ans_text, q.ground_truth_answers))
 
     async def run_phase(slice_items: list[tuple[int, QasperQuery]], in_eval: bool) -> None:
         q_async: asyncio.Queue[tuple[int, QasperQuery]] = asyncio.Queue()
@@ -229,22 +358,49 @@ async def run_concurrent_trial(
     # 1. Warmup phase
     await run_phase([(i, stream[i]) for i in range(warmup)], in_eval=False)
 
-    # 2. Evaluated concurrent phase
+    # 2. Eval phase with isolated NVML power polling + exact server Prometheus /metrics deltas
+    prom_hits_before, prom_queries_before = (
+        await asyncio.to_thread(_read_vllm_prefix_metrics, base_url)
+        if backend_mode == "vllm_server"
+        else (None, None)
+    )
     energy_mon.start()
-    t_eval_start = time.perf_counter()
+    t_eval0 = time.perf_counter()
     await run_phase([(i, stream[i]) for i in range(warmup, len(stream))], in_eval=True)
-    eval_wall = max(1e-6, time.perf_counter() - t_eval_start)
+    eval_wall = max(1e-6, time.perf_counter() - t_eval0)
     gpu_stats = energy_mon.stop()
+    prom_hits_after, prom_queries_after = (
+        await asyncio.to_thread(_read_vllm_prefix_metrics, base_url)
+        if backend_mode == "vllm_server"
+        else (None, None)
+    )
+
+    telemetry_source = "mock" if backend_mode == "mock" else "per_request"
+    if backend_mode == "vllm_server" and per_req_cached_seen < llm_calls:
+        if prom_hits_before is not None and prom_hits_after is not None and prom_queries_before is not None and prom_queries_after is not None:
+            d_hits = max(0, int(round(prom_hits_after - prom_hits_before)))
+            d_queries = max(d_hits, int(round(prom_queries_after - prom_queries_before)))
+            cached_in_toks = d_hits
+            uncached_in_toks = max(0, (d_queries if d_queries > 0 else total_prompt_toks_eval) - d_hits)
+            telemetry_source = "prometheus"
+        else:
+            # Explicit unavailable marker instead of silent client-side fabrication
+            cached_in_toks = -1
+            uncached_in_toks = total_prompt_toks_eval
+            telemetry_source = "unavailable"
 
     total_e = gpu_stats["gpu_energy_joules"] if gpu_stats["nvml_available"] > 0.5 else sim_energy_j
     eval_n = max(1, len(stream) - warmup)
     mean_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
     corr_n = max(1.0, float(np.sum(np.array(f1_scores) >= 0.3)))
+    mean_toks = (total_prompt_toks_eval / max(1, llm_calls)) if llm_calls > 0 else float(np.mean([q.prefix_tokens_est for q in stream]))
+    cal_pr_logged = (calibrated_cold_per_1k * (mean_toks / 1024.0)) / max(1e-4, calibrated_warm_r)
 
     return {
         "config_id": config_id,
         "policy": policy_tag,
         "concurrency": concurrency,
+        "eval_interval": eval_interval if policy_tag == "counterfactual_coordinated" else 1,
         "eval_requests": eval_n,
         "eval_wall_sec": eval_wall,
         "throughput_rps": eval_n / eval_wall,
@@ -257,6 +413,8 @@ async def run_concurrent_trial(
         "prefix_misses": prefix_misses,
         "uncached_input_tokens": uncached_in_toks,
         "cached_input_tokens": cached_in_toks,
+        "telemetry_source": telemetry_source,
+        "calibrated_p_over_r": cal_pr_logged,
         "output_tokens": out_toks,
         "energy_joules": total_e,
         "energy_per_correct_j": total_e / corr_n,
@@ -285,16 +443,16 @@ def main() -> None:
     parser.add_argument("--model", default="Qwen/Qwen3-4B")
     parser.add_argument("--workload", choices=["uniform", "predictable_sequences"], default="uniform")
     parser.add_argument("--concurrencies", type=int, nargs="+", default=[4, 8])
-    parser.add_argument("--n-requests", type=int, default=400)
-    parser.add_argument("--warmup", type=int, default=80)
+    parser.add_argument("--n-requests", type=int, default=600)
+    parser.add_argument("--warmup", type=int, default=150)
     parser.add_argument("--n-docs", type=int, default=8)
     parser.add_argument("--semantic-cap", type=int, default=16)
     parser.add_argument("--prefix-cap", type=int, default=4)
-    parser.add_argument("--max-paper-chars", type=int, default=24000)
-    parser.add_argument("--max-new-tokens", type=int, default=24)
+    parser.add_argument("--max-paper-chars", type=int, default=26000)
+    parser.add_argument("--max-new-tokens", type=int, default=48)
     parser.add_argument("--sim-threshold", type=float, default=0.90)
     parser.add_argument("--port", type=int, default=8017)
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
+    parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44, 45, 46])
     parser.add_argument("--output-dir", default="results/exp3_concurrent")
     parser.add_argument("--resume", action="store_true", help="Resume from existing output CSV")
     args = parser.parse_args()
@@ -303,6 +461,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_csv = out_dir / f"exp3_concurrent_{args.backend}_{args.workload}.csv"
 
+    cal_cold_1k, cal_warm_r = 0.12, 0.08
     if args.backend == "mock":
         papers = make_synthetic_qasper_papers(n_docs=args.n_docs)
         vstore = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
@@ -316,7 +475,7 @@ def main() -> None:
             papers=papers,
             prefix_cap=args.prefix_cap,
             block_size=16,
-            extra_doc_fraction=0.20,
+            extra_doc_fraction=0.25,
         )
         base_url = f"http://127.0.0.1:{args.port}"
         srv_cmd = [
@@ -340,6 +499,12 @@ def main() -> None:
         srv_proc = subprocess.Popen(srv_cmd, stdout=srv_log, stderr=subprocess.STDOUT)
         wait_for_vllm_health(base_url, proc=srv_proc)
         print(f"[Exp3E] vLLM server healthy at {base_url}", flush=True)
+        cal_cold_1k, cal_warm_r, probe_pr = probe_server_pr(base_url, args.model, papers[0], args.max_new_tokens)
+        print(
+            f"[Exp3E] Uncontaminated micro-probe calibration: cold_per_1k={cal_cold_1k:.4f}s | "
+            f"warm_R={cal_warm_r:.4f}s | probe_PR={probe_pr:.2f}",
+            flush=True,
+        )
 
     rows: list[dict[str, Any]] = []
     completed: set[tuple[int, int, str]] = set()
@@ -376,6 +541,8 @@ def main() -> None:
                             warmup=args.warmup,
                             max_new_tokens=args.max_new_tokens,
                             seed=seed,
+                            calibrated_cold_per_1k=cal_cold_1k,
+                            calibrated_warm_r=cal_warm_r,
                         )
                     )
                     epoch += 1
@@ -387,7 +554,8 @@ def main() -> None:
                     print(
                         f"  -> wall={row['eval_wall_sec']:.1f}s | rps={row['throughput_rps']:.2f} | "
                         f"p95={row['p95_latency_sec']:.2f}s | E={row['energy_joules']:.1f}J | "
-                        f"uncached={row['uncached_input_tokens']} | F1={row['mean_f1']:.3f} | false_hit={row['false_cache_reuse_rate_pct']:.1f}%",
+                        f"uncached={row['uncached_input_tokens']} ({row['telemetry_source']}) | "
+                        f"cal_PR={row['calibrated_p_over_r']:.2f} | F1={row['mean_f1']:.3f} | false_hit={row['false_cache_reuse_rate_pct']:.1f}%",
                         flush=True,
                     )
     finally:

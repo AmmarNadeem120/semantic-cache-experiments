@@ -232,7 +232,7 @@ def plot_exp3f_threshold_and_calibration(v2_dir: Path, fig_dir: Path) -> Path:
     l_m = [df_lcal[df_lcal["config_id"] == c]["energy_joules"].mean() / 1000.0 for c in cal_cfgs]
     l_ci = [ci95(df_lcal[df_lcal["config_id"] == c]["energy_joules"].to_numpy() / 1000.0) for c in cal_cfgs]
 
-    ax2.bar(x2 - w / 2, u_m, width=w, yerr=u_ci, capsize=3, color="#adb5bd", edgecolor="#1e1e1e", linewidth=0.6, label="Uncalibrated (Assumed P/R = 4.0)")
+    ax2.bar(x2 - w / 2, u_m, width=w, yerr=u_ci, capsize=3, color="#adb5bd", edgecolor="#1e1e1e", linewidth=0.6, label="Uncalibrated (Uncalibrated (fixed P))")
     ax2.bar(x2 + w / 2, l_m, width=w, yerr=l_ci, capsize=3, color="#2d6a4f", edgecolor="#1e1e1e", linewidth=0.6, label="Live Hardware Calibration (cal P/R = 1.53)")
     ax2.set_xticks(x2)
     ax2.set_xticklabels([LABELS[c] for c in cal_cfgs], rotation=18, ha="right", fontsize=8.4)
