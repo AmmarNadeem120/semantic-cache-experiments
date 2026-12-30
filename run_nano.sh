@@ -19,7 +19,7 @@ if [ ! -x "$VENV_DIR/bin/python" ]; then
 fi
 
 # Check if Mistral5-NemoChonk-Preview editable fork is already installed in venv_nano
-if ! "$VENV_DIR/bin/python" -c "import vllm, os; assert 'Mistral5-NemoChonk-Preview' in os.path.abspath(vllm.__file__)" 2>/dev/null; then
+if ! "$VENV_DIR/bin/python" -c "import vllm, os; import runai_model_streamer; assert 'Mistral5-NemoChonk-Preview' in os.path.abspath(vllm.__file__)" 2>/dev/null; then
   if [ ! -d "$FORK_DIR/.git" ]; then
     echo ">>> [0b/2] Cloning Mistral official Mistral5-NemoChonk-Preview vLLM fork into $FORK_DIR..."
     git clone --depth 1 https://github.com/mistral/Mistral5-NemoChonk-Preview.git "$FORK_DIR"
@@ -27,7 +27,7 @@ if ! "$VENV_DIR/bin/python" -c "import vllm, os; assert 'Mistral5-NemoChonk-Prev
   echo ">>> [0c/2] Installing build helpers + precompiled Mistral5-NemoChonk-Preview vLLM into $VENV_DIR..."
   uv pip install --python "$VENV_DIR/bin/python" \
     'setuptools>=78.1.1,<81.0.0' 'setuptools-rust>=1.9.0,<1.14' setuptools-scm wheel packaging jinja2 \
-    mistral-common sentence-transformers datasets numba scipy pandas nvidia-ml-py
+    mistral-common runai-model-streamer sentence-transformers datasets numba scipy pandas nvidia-ml-py
   VLLM_USE_PRECOMPILED=1 \
   VLLM_PRECOMPILED_WHEEL_COMMIT=5443de9e975463966b139b7d0432f074b3f0cfc2 \
     uv pip install --python "$VENV_DIR/bin/python" --no-build-isolation -e "$FORK_DIR"
