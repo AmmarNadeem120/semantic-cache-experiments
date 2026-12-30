@@ -9,7 +9,7 @@
 #SBATCH --error=logs/v4_nano_qasp_%j.err
 
 set -euo pipefail
-MISTRAL_MODEL="mistralai/NemoChonk-Nano-95B-A7B-Preview"
+MISTRAL_MODEL="/usr/project/xtmp/$USER/models/NemoChonk-Nano-95B-A7B-Preview"
 mkdir -p logs results/exp3_vllm_csl_v4/mistral5_nano_qasper "/usr/project/xtmp/$USER/hf_cache"
 echo "=== Flagship MoE Mistral 5 Nano (Qasper): $MISTRAL_MODEL ==="
 nvidia-smi --query-gpu=name,memory.total,power.limit --format=csv
