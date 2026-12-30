@@ -308,6 +308,136 @@ def evaluate_full_ring_jit(
 
 
 @njit(cache=True)
+def evaluate_sampled_ring_jit(
+    ring_docs: np.ndarray,
+    ring_keys: np.ndarray,
+    ring_P: np.ndarray,
+    ring_R: np.ndarray,
+    start_idx: int,
+    size: int,
+    sorted_cache_keys: np.ndarray,
+    cand_evict_slots: np.ndarray,
+    cand_key: int,
+    prefix_cap: int,
+) -> tuple[float, np.ndarray]:
+    """O(W log B + m*W) sampled counterfactual ring-buffer replay.
+
+    Maps window requests to cache slots in O(W log B) via binary search over
+    sorted_cache_keys, then replays ONLY the m = len(cand_evict_slots) candidate
+    single-slot swaps instead of all B cache entries. Exact match with
+    evaluate_full_ring_jit on every evaluated slot.
+    """
+    buf_len = ring_docs.shape[0]
+    b = sorted_cache_keys.shape[0]
+    m = cand_evict_slots.shape[0]
+
+    win_docs = np.empty(size, dtype=np.int32)
+    win_slots = np.full(size, -1, dtype=np.int32)
+    win_P = np.empty(size, dtype=np.float64)
+    win_R = np.empty(size, dtype=np.float64)
+
+    idx = start_idx
+    for t in range(size):
+        wk = ring_keys[idx]
+        win_docs[t] = ring_docs[idx]
+        win_P[t] = ring_P[idx]
+        win_R[t] = ring_R[idx]
+        idx += 1
+        if idx == buf_len:
+            idx = 0
+
+        if wk == cand_key:
+            win_slots[t] = b
+        else:
+            lo = 0
+            hi = b - 1
+            while lo <= hi:
+                mid = (lo + hi) >> 1
+                mv = sorted_cache_keys[mid]
+                if mv == wk:
+                    win_slots[t] = mid
+                    break
+                elif mv < wk:
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+
+    # Baseline S0 cost
+    baseline_cost = 0.0
+    lru = np.empty(prefix_cap if prefix_cap > 0 else 1, dtype=np.int32)
+    lru_len = 0
+
+    for t in range(size):
+        s = win_slots[t]
+        if 0 <= s < b:
+            continue
+        doc = win_docs[t]
+        if prefix_cap == 0:
+            baseline_cost += win_P[t] + win_R[t]
+            continue
+        found = -1
+        for i in range(lru_len):
+            if lru[i] == doc:
+                found = i
+                break
+        if found >= 0:
+            for j in range(found, 0, -1):
+                lru[j] = lru[j - 1]
+            lru[0] = doc
+            baseline_cost += win_R[t]
+        else:
+            if lru_len < prefix_cap:
+                for j in range(lru_len, 0, -1):
+                    lru[j] = lru[j - 1]
+                lru[0] = doc
+                lru_len += 1
+            else:
+                for j in range(prefix_cap - 1, 0, -1):
+                    lru[j] = lru[j - 1]
+                lru[0] = doc
+            baseline_cost += win_P[t] + win_R[t]
+
+    # Sampled candidate replays for only the m chosen slots
+    sampled_costs = np.empty(m, dtype=np.float64)
+    for ci in range(m):
+        evict_idx = cand_evict_slots[ci]
+        c_cost = 0.0
+        lru_len = 0
+        for t in range(size):
+            s = win_slots[t]
+            if s >= 0 and s != evict_idx:
+                continue
+            doc = win_docs[t]
+            if prefix_cap == 0:
+                c_cost += win_P[t] + win_R[t]
+                continue
+            found = -1
+            for i in range(lru_len):
+                if lru[i] == doc:
+                    found = i
+                    break
+            if found >= 0:
+                for j in range(found, 0, -1):
+                    lru[j] = lru[j - 1]
+                lru[0] = doc
+                c_cost += win_R[t]
+            else:
+                if lru_len < prefix_cap:
+                    for j in range(lru_len, 0, -1):
+                        lru[j] = lru[j - 1]
+                    lru[0] = doc
+                    lru_len += 1
+                else:
+                    for j in range(prefix_cap - 1, 0, -1):
+                        lru[j] = lru[j - 1]
+                    lru[0] = doc
+                c_cost += win_P[t] + win_R[t]
+        sampled_costs[ci] = c_cost
+
+    return baseline_cost, sampled_costs
+
+
+@njit(cache=True)
 def eval_cache_set_ring_jit(
     ring_docs: np.ndarray,
     ring_keys: np.ndarray,

@@ -17,6 +17,7 @@ from .models import (
     evaluate_candidates_python,
     evaluate_direct_ring_jit,
     evaluate_full_ring_jit,
+    evaluate_sampled_ring_jit,
 )
 
 
@@ -341,6 +342,46 @@ class StaticConcentrationPolicy(BaseSemanticPolicy):
         return False
 
 
+class DocumentLFUPolicy(BaseSemanticPolicy):
+    """Adaptive online document-level concentration baseline (no fixed questions_per_doc).
+
+    Dynamically concentrates semantic slots onto whichever documents currently have the
+    highest recurring demand in the sliding window, breaking ties by key frequency.
+    Adapts cleanly to popularity drift and heterogeneous per-document question counts,
+    providing a strong non-counterfactual online rival to Version C.
+    """
+
+    name = "doc_lfu"
+
+    def _decide_full_cache(self, req: Request, prefix_hit: bool, prefix_cache: PrefixCacheLRU) -> bool:
+        counts = self.window.key_counts
+        doc_counts = self.window.doc_recurring_counts
+        cand_freq = counts.get(req.key_id, 0)
+        has_stale = any(counts.get(k, 0) == 0 for k in self.cache)
+        if cand_freq <= 1 and not has_stale:
+            return False
+
+        cand_doc_score = doc_counts.get(req.document_id, 0)
+        cand_tuple = (cand_doc_score, cand_freq)
+
+        min_key = None
+        min_tuple = (10**9, 10**9)
+        for k, d in self.cache.items():
+            kf = counts.get(k, 0)
+            # Evict stale (zero-count) entries first before comparing active docs
+            ds = -1 if kf == 0 else doc_counts.get(d, 0)
+            t = (ds, kf)
+            if t < min_tuple:
+                min_tuple = t
+                min_key = k
+
+        if min_key is not None and cand_tuple > min_tuple:
+            del self.cache[min_key]
+            self.cache[req.key_id] = req.document_id
+            return True
+        return False
+
+
 class CounterfactualDirectPolicy(BaseSemanticPolicy):
     """Version A (Ablation): Uses window + cost model + prefix cache simulation, DIRECT savings only.
 
@@ -506,12 +547,14 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
         enable_block_swaps: bool = False,
         require_recent_nonharm: bool = False,
         eval_interval: int = 1,
+        sample_k: int | None = None,
     ) -> None:
         super().__init__(semantic_cap, prefix_cap, window_size, seed)
         self.margin_p_mult = margin_p_mult
         self.enable_block_swaps = enable_block_swaps
         self.require_recent_nonharm = require_recent_nonharm
         self.eval_interval = max(1, eval_interval)
+        self.sample_k = None if (sample_k is None or sample_k <= 0) else int(sample_k)
         self._miss_counter = 0
         # Active planned migration: (target_doc_in, target_doc_out, expires_at_miss)
         # Strictly admits only the single currently-missed req.key_id on each real miss.
@@ -550,21 +593,71 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
         cache_keys_list = list(self.cache.keys())
         cache_arr = np.asarray(cache_keys_list, dtype=np.int32)
 
-        baseline_cost, _, _, full_costs = evaluate_full_ring_jit(
-            r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
-        )
+        if self.sample_k is not None and len(cache_keys_list) > self.sample_k:
+            # O(W log B + kW) sampled candidate eviction for large semantic caches (B >> 64):
+            # Include coldest entry of splinter/fewest-slot documents first (for V_indirect
+            # de-fragmentation), then fill remaining pool up to sample_k with coldest keys.
+            sorted_keys = sorted(cache_keys_list)
+            key_to_slot = {k: i for i, k in enumerate(sorted_keys)}
+            by_doc_slots: dict[int, list[int]] = {}
+            for k in sorted_keys:
+                by_doc_slots.setdefault(self.cache[k], []).append(k)
 
-        # 1. Best single-slot counterfactual swap (admits req.key_id, evicts best_single_victim)
-        best_single_idx = int(np.argmin(full_costs))
-        best_cost = float(full_costs[best_single_idx])
-        best_action: tuple[str, int, int | None, np.ndarray] | None = None
-        if best_cost < baseline_cost:
-            victim_k = cache_keys_list[best_single_idx]
-            single_arr = np.asarray(
-                [k for i, k in enumerate(cache_keys_list) if i != best_single_idx] + [int(req.key_id)],
-                dtype=np.int32,
+            chosen_keys: list[int] = []
+            chosen_set: set[int] = set()
+            # 1) Coldest slot from smallest-footprint ("splinter") documents first
+            doc_order = sorted(
+                by_doc_slots.items(),
+                key=lambda item: (len(item[1]), sum(win_counts.get(k, 0) for k in item[1]), item[0]),
             )
-            best_action = ("single", victim_k, None, single_arr)
+            half_budget = max(1, self.sample_k // 2)
+            for _, d_keys in doc_order:
+                if len(chosen_keys) >= half_budget:
+                    break
+                coldest_k = min(d_keys, key=lambda k: (win_counts.get(k, 0), k))
+                chosen_keys.append(coldest_k)
+                chosen_set.add(coldest_k)
+            # 2) Fill remaining budget with globally coldest keys in the window
+            if len(chosen_keys) < self.sample_k:
+                rest = sorted(
+                    (k for k in sorted_keys if k not in chosen_set),
+                    key=lambda k: (win_counts.get(k, 0), k),
+                )
+                for k in rest[: self.sample_k - len(chosen_keys)]:
+                    chosen_keys.append(k)
+                    chosen_set.add(k)
+
+            sorted_arr = np.asarray(sorted_keys, dtype=np.int32)
+            cand_slots = np.asarray([key_to_slot[k] for k in chosen_keys], dtype=np.int32)
+            baseline_cost, sampled_costs = evaluate_sampled_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, start_idx, size, sorted_arr, cand_slots, int(req.key_id), self.prefix_cap
+            )
+            best_pos = int(np.argmin(sampled_costs))
+            best_cost = float(sampled_costs[best_pos])
+            best_action: tuple[str, int, int | None, np.ndarray] | None = None
+            if best_cost < baseline_cost:
+                victim_k = chosen_keys[best_pos]
+                single_arr = np.asarray(
+                    [k for k in cache_keys_list if k != victim_k] + [int(req.key_id)],
+                    dtype=np.int32,
+                )
+                best_action = ("single", victim_k, None, single_arr)
+        else:
+            baseline_cost, _, _, full_costs = evaluate_full_ring_jit(
+                r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_arr, int(req.key_id), self.prefix_cap
+            )
+
+            # 1. Best single-slot counterfactual swap (admits req.key_id, evicts best_single_victim)
+            best_single_idx = int(np.argmin(full_costs))
+            best_cost = float(full_costs[best_single_idx])
+            best_action = None
+            if best_cost < baseline_cost:
+                victim_k = cache_keys_list[best_single_idx]
+                single_arr = np.asarray(
+                    [k for i, k in enumerate(cache_keys_list) if i != best_single_idx] + [int(req.key_id)],
+                    dtype=np.int32,
+                )
+                best_action = ("single", victim_k, None, single_arr)
 
         # 2. Planned document-block migration evaluation (strictly over window-observed recurring keys)
         if self.enable_block_swaps and cand_freq >= 2:
@@ -603,7 +696,8 @@ class CoordinatedCounterfactualPolicy(BaseSemanticPolicy):
 
         # 3. Window-mean variance-scaled hysteresis margin (unbiased under heterogeneous P)
         mean_p = float(np.mean(r_ps[:size])) if size < r_ps.shape[0] else float(np.mean(r_ps))
-        scale = float(np.sqrt(max(size, 1) / 512.0))
+        # Per-slot sample variance scales with W / B; reduces identically to sqrt(W / 512) at B = 16
+        scale = float(np.sqrt(max(size, 1) / max(32.0 * max(self.semantic_cap, 1), 1.0)))
         threshold = self.margin_p_mult * mean_p * scale
         if best_action is None or (baseline_cost - best_cost) <= threshold:
             return False
@@ -639,6 +733,7 @@ POLICY_REGISTRY: dict[str, type[BaseSemanticPolicy]] = {
     "cost_aware": CostAwarePolicy,
     "prefix_aware_baseline": PrefixAwareBaselinePolicy,
     "static_concentration": StaticConcentrationPolicy,
+    "doc_lfu": DocumentLFUPolicy,
     "counterfactual_direct": CounterfactualDirectPolicy,
     "covercache": CoverCachePolicy,
     "counterfactual_full": CounterfactualFullPolicy,

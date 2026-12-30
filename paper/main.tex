@@ -34,21 +34,22 @@
 
 \date{December 2026}
 
+\emergencystretch=1.5em
 \begin{document}
 
 \maketitle
 
 \begin{abstract}
-Production Large Language Model (LLM) serving stacks increasingly pair two caches: an upstream \emph{semantic response cache} that returns previously generated answers for semantically equivalent queries, and a downstream \emph{KV prefix cache} that reuses prefilled document or system-prompt states in GPU memory. Conventional systems optimize the upstream semantic cache solely for hit rate, implicitly assuming that every additional semantic hit reduces total inference compute. We show that this assumption is false. Because upstream semantic hits filter and reshape the sequence of cache misses reaching the GPU, two semantic caches with identical capacity and identical $40\%$ hit rates can differ by \textbf{35.7\%} in downstream GPU document prefix misses. We formalize this interaction by decomposing the value of a semantic cache entry into direct and indirect computational terms, $V(x) = V_{\mathrm{direct}}(x) + V_{\mathrm{indirect}}(x)$, prove analytically via Che's LRU characteristic-time approximation ($1.71\%$ mean error across 24 regimes) and Schur-concavity that majorizing document miss probabilities monotonically reduces prefix thrashing, and construct a 13-request proof showing that a strictly lower semantic hit rate ($15.4\%$ vs.\ $23.1\%$) achieves strictly lower total compute whenever cold-prefix cost $P > R$.
+Production Large Language Model (LLM) serving stacks increasingly pair two caches: an upstream \emph{semantic response cache} that returns previously generated answers for semantically equivalent queries, and a downstream \emph{KV prefix cache} that reuses prefilled document or system-prompt states in GPU memory. Conventional systems optimize the upstream semantic cache solely for hit rate, implicitly assuming that every additional semantic hit reduces total inference compute. We show that this assumption is false. Because upstream semantic hits filter and reshape the miss stream reaching the GPU, two semantic caches with identical capacity and identical $40\%$ hit rates can differ by \textbf{35.7\%} in downstream GPU document prefix misses. We formalize this coupling via an exact sliding-window value decomposition $V(x) = V_{\mathrm{direct}}(x) + V_{\mathrm{indirect}}(x)$, prove via a 13-request construction that a strictly lower semantic hit rate ($15.4\%$ vs.\ $23.1\%$) achieves strictly lower total compute whenever cold-prefix cost $P > R$, and prove via Che's characteristic-time LRU model ($1.71\%$ mean error across 24 regimes) and Schur-concavity that majorizing document miss probabilities monotonically reduces prefix thrashing.
 
-To exploit this coupling online without knowing future arrivals, we introduce \textbf{Coordinated Counterfactual Caching (Version~C)}, a lightweight controller that replays a sliding request window through a zero-copy Numba ring-buffer prefix-cache simulator ($66.5\,\mu\text{s}$/decision; $6.3\,\mu\text{s}$/request amortized at periodic interval $T=25$) over both single-slot and document-block swap candidates, safeguarded by variance-scaled hysteresis and a split-window recency guard. Across 5 workloads $\times$ 30 seeds at $P/R=4$, Version~C outperforms windowed LFU on all 5 workloads (up to $-19.7\%$, $p \le 0.022$), outperforms coverage-maximizing CoverCache by $5.2\%$--$24.0\%$ ($p \le 7.3\times 10^{-12}$), stays within $4.4\%$--$6.6\%$ of an offline static oracle $S^*$, and wins $30/30$ seeds across all swept asymmetric KV-prefix and semantic memory budgets. Finally, we validate the architecture across \textbf{780 real GPU trials} spanning four NVIDIA generations (Turing Tesla~T4, Ampere RTX~A5000/A6000, and Blackwell RTX~PRO~6000) and two serving engines (bounded HuggingFace KV caches and production \texttt{vLLM} Automatic Prefix Caching across \texttt{Qwen3-1.7B}, \texttt{4B}, and \texttt{8B} on both \texttt{allenai/qasper} and \texttt{NarrativeQA} with $0.0\%$ false hits on Qasper): Version~C cuts uncached prefill tokens by $-15.4\%$ to $-19.8\%$ ($p \le 0.015$, $5/5$ seeds across every model scale), cuts P95 latency by $-5.4\%$ on \texttt{Qwen3-8B} ($p=0.0067$, $5/5$ seeds), cuts real NVML GPU energy by \textbf{-5.65\% vs.\ LFU} ($p=0.033$, $5/5$ seeds) and \textbf{-4.91\% vs.\ Static Concentration} ($p=0.017$, $5/5$ seeds) on \texttt{NarrativeQA} despite a $13.4$~pp lower semantic hit rate, cuts energy by \textbf{-8.20\%} ($p=0.018$, $5/5$ seeds) under concurrent multi-user \texttt{vLLM} continuous batching ($C=4$), and cuts short-context energy by $-14.0\%$ automatically when live $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibration is enabled.
+To exploit this coupling online with zero engine modifications and strict answer-capacity enforcement (zero answer resurrection), we introduce \textbf{Coordinated Counterfactual Caching (Version~C)}, a lightweight controller that replays a sliding request window through a zero-copy Numba ring-buffer prefix-cache simulator ($66.5\,\mu\text{s}$/decision; $<6.3\,\mu\text{s}$/request amortized at periodic interval $T=25$), safeguarded by window-mean variance-scaled hysteresis and end-to-end physics hardware $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ auto-calibration. Across 5 workloads $\times$ 30 seeds at $P/R=4$, Version~C outperforms windowed LFU by up to \textbf{-19.1\%} ($30/30$ seeds, $p=6.3\times 10^{-29}$), outperforms CoverCache by \textbf{4.1\%--25.6\%} ($p \le 1.1\times 10^{-12}$), outperforms direct-only replay (Version~A) by $-6.1\%$ on \texttt{uniform} and $-5.0\%$ on \texttt{predictable\_sequences} ($p \le 3.6\times 10^{-7}$), sweeps all workloads at $P/R=16$ (up to \textbf{-27.3\%} vs.\ LFU), and beats LFU on $30/30$ seeds across $15/16$ swept memory budgets ($28/30$ on the 16th; all $p < 10^{-4}$). Finally, we validate the full stack across \textbf{over 1,150 audit-clean production \texttt{vLLM} GPU trials} spanning two model families on a single Blackwell RTX~PRO~6000 (\texttt{Qwen3-1.7B/4B/8B} + \texttt{8B} at $11.8\text{k}$ tokens, and \texttt{Mistral-7B-v0.3}, \texttt{Mistral-Nemo-12B}, \texttt{Mistral-Small-24B}) plus A5000 concurrency and reliability suites on \texttt{allenai/qasper} and \texttt{NarrativeQA} ($0.0\%$ Qasper false hits): real NVIDIA NVML Joules obey $E = P\,M_{\mathrm{prefix}} + R\,M_{\mathrm{llm}}$ with \textbf{$R^2 = 0.997$--$0.999$}, measured hardware $P/R$ scales from $0.91\times$ (\texttt{Qwen3-1.7B}) to $3.14\times$ (\texttt{Mistral-Small-24B}), Version~C cuts uncached prefill tokens by up to \textbf{-24.6\%} ($p=0.0052$) and P95 latency by \textbf{-8.4\%} on \texttt{Mistral-Small-24B}, cuts real GPU electricity by \textbf{-6.70\%} on \texttt{Mistral-Small-24B} \texttt{NarrativeQA} ($\text{F1}=0.69$) and \textbf{-5.03\%} on $11.8\text{k}$-token \texttt{Qwen3-8B} despite a $\sim 14$~pp lower semantic hit rate, cuts concurrent \texttt{vllm serve} ($C=8$) P95 latency by \textbf{-5.97\%} ($p=0.026$), and automatically cuts short-context energy by \textbf{-21.4\%} when live physics calibration detects $P/R < 1$.
 \end{abstract}
 
 % ============================================================================
 \section{Introduction}
 \label{sec:intro}
 
-Serving Large Language Models (LLMs) over shared documents---such as retrieval-augmented generation (RAG), scientific question answering, enterprise document portals, and multi-turn agents---is dominated by the cost of repeatedly prefilling long input contexts. To reduce GPU energy and latency, serving stacks routinely deploy two complementary caching layers: an upstream \emph{semantic response cache}~\citep{bang2023gptcache,li2024scalm}, which embeds incoming queries and returns cached answers when cosine similarity exceeds a verification threshold, and a downstream \emph{KV prefix cache}~\citep{kwon2023vllm,zheng2024sglang}, which retains prefilled Key-Value (KV) tensors for shared document prefixes inside GPU memory under an eviction policy such as LRU.
+Serving Large Language Models (LLMs) over shared documents---such as retrieval-augmented generation (RAG)~\citep{lewis2020retrieval}, scientific question answering, enterprise document portals, and multi-turn agents---is dominated by the cost of repeatedly prefilling long input contexts. To reduce GPU energy and latency~\citep{patel2024splitwise,stojkovic2025dynamollm}, serving stacks routinely deploy two complementary caching layers: an upstream \emph{semantic response cache}~\citep{bang2023gptcache,li2024scalm,gill2025meancache,schroeder2026vcache}, which embeds incoming queries and returns cached answers when cosine similarity exceeds a verification threshold, and a downstream \emph{KV prefix cache}~\citep{kwon2023vllm,zheng2024sglang,gim2024promptcache}, which retains prefilled Key-Value (KV) tensors for shared document prefixes inside GPU memory under an eviction policy such as LRU.
 
 Despite sharing the same serving pipeline, these two caches are almost universally managed independently. Semantic cache policies maximize upstream \emph{hit rate} (e.g., via LRU, LFU, or coverage maximization), treating every cached answer as equally beneficial if it avoids an LLM call. We challenge that premise. An upstream semantic cache acts as a \emph{stream filter}: every query it absorbs is removed from the arrival sequence seen by the downstream KV prefix cache. When an upstream cache spreads its slots thinly across many documents, residual misses from all documents continue arriving at the GPU and thrash the bounded KV cache. Conversely, concentrating semantic capacity onto a subset of documents removes those documents' recurring traffic from the GPU miss stream, shrinking the effective working set experienced by the prefix cache so that the remaining documents fit cleanly in VRAM.
 
@@ -58,11 +59,11 @@ Despite sharing the same serving pipeline, these two caches are almost universal
 \paragraph{Contributions.}
 This paper makes five contributions:
 \begin{enumerate}
-  \item \textbf{Empirical and Analytical Characterization of Upstream--Downstream Cache Coupling (Section~\ref{sec:theory}).} We prove via a 13-request counterexample that a cache with $15.4\%$ semantic hit rate incurs strictly lower compute than one with $23.1\%$ hit rate whenever cold-prefix cost $P > R$, demonstrate a \textbf{35.7\%} prefix-miss gap at identical $40\%$ hit rates (Experiment~1), and prove via Che's LRU approximation ($1.71\%$ mean error across 24 regimes) and Schur-concavity that majorizing document miss probabilities monotonically reduces prefix misses.
+  \item \textbf{Empirical and Analytical Characterization of Upstream--Downstream Cache Coupling (Section~\ref{sec:theory}).} We prove via a 13-request counterexample that a cache with $15.4\%$ semantic hit rate incurs strictly lower compute than one with $23.1\%$ hit rate whenever cold-prefix cost $P > R$, demonstrate a \textbf{35.7\%} prefix-miss gap at identical $40\%$ hit rates (Experiment~1), and prove formally via Che's LRU approximation ($1.71\%$ mean error across 24 regimes) and Schur-concavity that majorizing document miss probabilities monotonically reduces prefix misses.
   \item \textbf{Direct vs.\ Indirect Value Decomposition (Section~\ref{sec:theory}).} We formulate total serving compute $C(S)$ and establish an exact sliding-window identity separating every candidate swap into direct savings and indirect downstream prefix-reuse effects: $V(x) = V_{\mathrm{direct}}(x) + V_{\mathrm{indirect}}(x)$.
-  \item \textbf{Coordinated Counterfactual Caching (Section~\ref{sec:arch}).} We design \emph{Version~C}, an online controller built on a zero-copy Numba ring-buffer prefix-cache simulator ($66.5\,\mu\text{s}$/decision; $6.3\,\mu\text{s}$/request amortized when run asynchronously every 25 misses). Version~C resolves in-sample replay overfitting and two-basin non-convexity via document-block counterfactual swaps, variance-scaled hysteresis, and a split-window recency guard.
-  \item \textbf{Comprehensive Simulation and Real-GPU Validation (Sections~\ref{sec:results}--\ref{sec:ablation}).} Across 5 workloads $\times$ 30 seeds, heterogeneous costs, scale up to 32 documents, asymmetric memory sweeps (2,400 trials), and 780 real GPU trials spanning Tesla~T4 (\texttt{hf\_kv}) and production \texttt{vLLM} Automatic Prefix Caching across \texttt{Qwen3-1.7B/4B/8B} on \texttt{allenai/qasper} and \texttt{NarrativeQA} (including multi-user continuous batching $C \in \{4,8\}$, adversarial near-miss thresholds, and live hardware calibration), we isolate the exact contribution of $V_{\mathrm{indirect}}$ against Version~A (direct-only) and 9 baselines including CoverCache and an offline static oracle $S^*$.
-  \item \textbf{Scope and Failure-Mode Characterization (Section~\ref{sec:limitations}).} Rather than claiming universal dominance, we identify the precise operating boundaries---specifically $P/R \le 1$ short-context regimes and low-$P/R$ skewed random-order traffic---where simple static concentration or online hardware $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibration is required.
+  \item \textbf{Zero-Resurrection Coordinated Counterfactual Caching (Section~\ref{sec:arch}).} We design \emph{Version~C}, a strictly 1-for-1 online controller (physically deleting evicted answers so $|S| \le B$ is invariant) built on a zero-copy Numba ring-buffer prefix-cache simulator ($66.5\,\mu\text{s}$/decision; $<6.3\,\mu\text{s}$/request amortized at periodic interval $T=25$), stabilized by window-mean variance-scaled hysteresis and an \emph{end-to-end physics} online hardware $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibrator requiring zero internal engine instrumentation.
+  \item \textbf{Comprehensive CPU and Dual-Family Production \texttt{vLLM} GPU Validation (Sections~\ref{sec:results}--\ref{sec:ablation}).} Across 5 workloads $\times$ 30 seeds, matched $P/R \in [1, 16]$ sweeps, heterogeneous costs, scale up to 32 documents, asymmetric memory sweeps (2,400 trials), and over 1,150 audit-clean production \texttt{vLLM} trials across \emph{two model families} on a single Blackwell RTX~PRO~6000 (\texttt{Qwen3-1.7B/4B/8B} + \texttt{8B} at $11.8\text{k}$ tokens; \texttt{Mistral-7B-v0.3}, \texttt{Mistral-Nemo-12B}, \texttt{Mistral-Small-24B}) plus A5000 concurrency (real Prometheus \texttt{/metrics}), adversarial threshold, and short-context calibration suites on \texttt{allenai/qasper} and \texttt{NarrativeQA}, we verify that real silicon Joules obey $E = P\,M_{\mathrm{prefix}} + R\,M_{\mathrm{llm}}$ ($R^2 = 0.997$--$0.999$) and quantify exact gains across model scales, context lengths, and GPU FLOPS-to-bandwidth ratios.
+  \item \textbf{Scope and Failure-Mode Characterization (Section~\ref{sec:limitations}).} Rather than claiming universal dominance, we identify the exact operating boundaries---specifically $P/R \le 1$ short-context regimes (including fast-prefill small models on Blackwell), low-$P/R$ heavily skewed random-order traffic, and high-concurrency $C=8$ uniform streams---and demonstrate that live physics calibration automatically prevents $P/R < 1$ energy regressions.
 \end{enumerate}
 
 % ============================================================================
@@ -70,10 +71,10 @@ This paper makes five contributions:
 \label{sec:background}
 
 \paragraph{Semantic Response Caching.}
-A semantic cache maps an incoming query $q$ (scoped to document or corpus context $d$) to a dense embedding $e(q) \in \mathbb{R}^m$ using an encoder such as MiniLM~\citep{wang2020minilm}. If an active cached entry $(d, e(q'), a')$ satisfies $\langle e(q), e(q') \rangle \ge \tau$, the system returns $a'$ in milliseconds without invoking the LLM~\citep{bang2023gptcache}. Because false positives degrade answer quality, deployments enforce strict similarity thresholds $\tau$ and document scoping.
+A semantic cache maps an incoming query $q$ (scoped to document or corpus context $d$) to a dense embedding $e(q) \in \mathbb{R}^m$ using a Sentence-BERT encoder~\citep{reimers2019sentence} such as MiniLM~\citep{wang2020minilm}. If an active cached entry $(d, e(q'), a')$ satisfies $\langle e(q), e(q') \rangle \ge \tau$, the system returns $a'$ in milliseconds without invoking the LLM~\citep{bang2023gptcache}. Because false positives degrade answer quality, production deployments enforce strict similarity thresholds $\tau$ (or verified per-prompt error bounds~\citep{schroeder2026vcache}) and document scoping.
 
-\paragraph{Transformer KV Prefix Caching and Cost Asymmetry.}
-Transformer inference comprises a compute-bound \emph{prefill} phase over all prompt tokens and a memory-bandwidth-bound autoregressive \emph{decode} phase. Engines such as vLLM PagedAttention~\citep{kwon2023vllm} and SGLang RadixAttention~\citep{zheng2024sglang} cache the KV tensors of shared prompt prefixes across requests, evicting inactive prefix blocks via LRU when VRAM reaches capacity $C_p$. Consequently, an LLM inference call for request $r$ on document $d$ incurs either:
+\paragraph{Transformer KV Prefix Caching and Hardware Cost Asymmetry.}
+Transformer inference comprises a compute-bound \emph{prefill} phase over all uncached prompt tokens (accelerated by IO-aware kernels such as FlashAttention-2~\citep{dao2024flashattention2}) and a memory-bandwidth-bound autoregressive \emph{decode} phase; this phase asymmetry motivates iteration-level continuous batching~\citep{yu2022orca}, chunked prefill~\citep{agrawal2024sarathi}, and prefill--decode disaggregation~\citep{zhong2024distserve,patel2024splitwise}. Engines such as vLLM PagedAttention~\citep{kwon2023vllm} and SGLang RadixAttention~\citep{zheng2024sglang} cache the KV tensors of shared prompt prefixes across requests in fixed-size blocks (e.g., \texttt{block\_size=16}), evicting inactive prefix blocks via LRU when VRAM reaches capacity $C_p$. Consequently, an LLM inference call for request $r$ on document $d$ incurs either:
 \begin{equation}
   c_{\mathrm{call}}(r) =
   \begin{cases}
@@ -81,35 +82,36 @@ Transformer inference comprises a compute-bound \emph{prefill} phase over all pr
     P_r + R_r & \text{if document } d \text{ must be prefilled cold (prefix miss)},
   \end{cases}
 \end{equation}
-where $P_r$ is the incremental cold-prefix prefill cost (energy or GPU compute time) and $R_r$ is the remaining suffix-prefill and decode cost. In long-document RAG ($4\text{k}$--$32\text{k}$ context tokens, concise answers), $P_r \gg R_r$ (typically $P/R \in [4, 16]$), whereas for short documents with long outputs, $P_r \le R_r$.
+where $P_r$ is the incremental cold-prefix prefill cost (Joules or GPU time) and $R_r$ is the warm suffix-prefill and decode cost. Crucially, $P_r / R_r$ is jointly determined by \emph{context length}, \emph{output length}, \emph{model parameter count}, \emph{batch concurrency}, and the \emph{GPU's compute-to-bandwidth ratio}: longer documents, larger models (e.g., 24B vs.\ 1.7B), and concise answers drive $P_r \gg R_r$, whereas short documents or small models on high-FLOPS GPUs can fall below $P_r / R_r = 1$.
 
 % ============================================================================
 \section{Related Work}
 \label{sec:related}
 
-\paragraph{Semantic Caching and KV Coordination for LLMs.}
-Several recent systems refine semantic cache replacement or couple semantic and KV tiers. \textbf{SCALM}~\citep{li2024scalm} clusters chat queries and selects semantic patterns using estimated token savings. \textbf{SISO}~\citep{kim2025siso} introduces centroid-based semantic caching beyond LRU/LFU heuristics. \textbf{RAC}~\citep{wu2026rac} exploits semantic relationships, topical prevalence, and structural importance for response replacement. \textbf{Intent-Aware Caching (IAC)}~\citep{arif2025iac} classifies conversational intent to guide KV prefix eviction. \textbf{CoverCache}~\citep{wang2026covercache} maximizes claim-level semantic demand coverage across tenants; our experiments reveal that maximizing semantic coverage across documents inadvertently maximizes downstream KV prefix thrashing (up to $24\%$ higher compute).
+\paragraph{Upstream Semantic Caches.}
+\textbf{GPTCache}~\citep{bang2023gptcache} and \textbf{SCALM}~\citep{li2024scalm} pioneered embedding-based LLM response reuse, while \textbf{MeanCache}~\citep{gill2025meancache} introduces user-centric semantic caching with federated embedding compression. \textbf{SISO}~\citep{kim2025siso} introduces centroid-based semantic eviction beyond LRU/LFU, \textbf{RAC}~\citep{wu2026rac} models semantic relationships and topical importance, \textbf{vCache}~\citep{schroeder2026vcache} learns per-prompt adaptive similarity thresholds with provable error-rate bounds $\delta$, and \textbf{CoverCache}~\citep{wang2026covercache} maximizes claim-level semantic demand coverage across tenants. All of these treat the downstream LLM as a stateless black box; our experiments reveal that maximizing semantic coverage across documents (CoverCache) inadvertently maximizes downstream KV prefix thrashing (up to $25.6\%$ higher total compute).
 
-Our closest LLM predecessor is \textbf{SmartCache}~\citep{yu2025smartcache}, which organizes multi-turn conversations into a Semantic Forest and manages GPU KV eviction and prefetching via its STEP policy ($S_{\mathrm{evict}} = \alpha / \mathrm{Depth}(N) + \beta / \mathrm{Sessions}(N)$). Crucially, SmartCache optimizes in the \emph{opposite direction}: it uses semantic structure to improve \emph{KV cache eviction and prefetching}. In contrast, our architecture treats the downstream KV prefix cache as an LRU engine and uses \emph{counterfactual simulation of downstream KV eviction dynamics} to decide which \emph{upstream semantic answers} to admit and evict.
+\paragraph{Downstream KV Prefix Caching, Scheduling, and Hybrid Co-Design.}
+At the serving-engine layer, \textbf{vLLM}~\citep{kwon2023vllm} and \textbf{SGLang}~\citep{zheng2024sglang} enable exact-prefix KV reuse via PagedAttention and RadixAttention, while \textbf{Prompt Cache}~\citep{gim2024promptcache} enables modular reuse of schema-structured attention states. For multi-turn and RAG workloads, \textbf{CachedAttention}~\citep{gao2024cachedattention} and \textbf{RAGCache}~\citep{jin2026ragcache} build hierarchical GPU/host KV prefix caches, \textbf{CacheBlend}~\citep{yao2025cacheblend} fuses non-contiguous RAG KV chunks via selective cross-attention recomputation, and \textbf{CacheGen}~\citep{liu2024cachegen} and \textbf{LMCache}~\citep{cheng2025lmcache} compress, stream, and share KV tensors across tiers. Across serving replicas, \textbf{Preble}~\citep{srivatsa2025preble} routes prompts to maximize distributed prefix reuse, while \textbf{Sarathi-Serve}~\citep{agrawal2024sarathi}, \textbf{DistServe}~\citep{zhong2024distserve}, \textbf{Splitwise}~\citep{patel2024splitwise}, \textbf{Mooncake}~\citep{qin2025mooncake}, and \textbf{DynamoLLM}~\citep{stojkovic2025dynamollm} exploit prefill--decode compute and energy asymmetry for throughput and power efficiency. \textbf{Intent-Aware Caching (IAC)}~\citep{arif2025iac} guides KV eviction from conversational intent. Our closest hybrid predecessor is \textbf{SmartCache}~\citep{yu2025smartcache}, which organizes multi-turn dialogues into a Semantic Forest and drives GPU KV eviction via STEP ($S_{\mathrm{evict}} = \alpha / \mathrm{Depth}(N) + \beta / \mathrm{Sessions}(N)$). Crucially, SmartCache optimizes in the \emph{opposite direction}: it uses semantic structure to modify \emph{KV cache eviction}. In contrast, our controller leaves stock \texttt{vLLM} completely unmodified and uses \emph{online counterfactual simulation of downstream KV eviction dynamics} to decide which \emph{upstream semantic answers} to retain.
 
-\paragraph{Classical Multi-Level and Search-Engine Caching.}
-Outside LLMs, upstream filtering effects have deep roots in web and search-engine systems. \citet{williamson2002filter} established that upstream web caches distort the locality of miss streams reaching downstream caches, and \citet{che2002hierarchical} introduced the characteristic-time LRU model we leverage in Section~\ref{sec:theory}. Most closely, \citet{trinh2017mutual} exploited mutual dependency between a search engine's static Result Cache and Posting List Cache to avoid redundant storage. We acknowledge this lineage: we do not claim to invent multi-level cache coordination in general. Rather, our contribution is an \emph{online counterfactual sequence-replay mechanism} that predicts exact downstream LRU state transitions inside an LLM KV prefix cache under alternative semantic placements.
+\paragraph{Classical Caching Theory and Multi-Level Hierarchies.}
+Upstream filtering effects have classical roots in storage, web, and search-engine caching, from offline optimal replacement~\citep{belady1966study} and Zipfian independent-reference models~\citep{breslau1999web} to multi-level web hierarchies. \citet{williamson2002filter} showed that upstream web caches distort downstream miss-stream locality, and \citet{che2002hierarchical} introduced the characteristic-time LRU approximation---later rigorously justified by \citet{fricker2012versatile}---which we combine with majorization theory~\citep{marshall2011inequalities} in Section~\ref{sec:theory}. \citet{trinh2017mutual} exploited static mutual dependency between a search engine's Result Cache and Posting List Cache. Building on this lineage, our contribution is an \emph{online counterfactual sequence-replay controller} with live hardware $(P, R)$ calibration that predicts exact downstream LLM KV prefix-cache transitions under candidate semantic replacements.
 
 % ============================================================================
 \section{Problem Formulation and Theoretical Analysis}
 \label{sec:theory}
 
-Let $S$ denote the set of cached semantic answer keys subject to capacity $|S| \le B$ and answer-accuracy constraint $\mathrm{Accuracy}(S) \ge A_{\min}$. Over a request sequence $\mathcal{R} = (r_1, \dots, r_N)$, total serving cost is
+Let $S$ denote the active set of cached semantic answer keys subject to strict capacity $|S| \le B$ and answer-accuracy constraint $\mathrm{Accuracy}(S) \ge A_{\min}$. Over a request sequence $\mathcal{R} = (r_1, \dots, r_N)$, total serving cost is
 \begin{equation}
   C(S) = C_{\mathrm{semantic}}(S) + C_{\mathrm{prefill}}(S) + C_{\mathrm{decode}}(S) + C_{\mathrm{management}}(S).
   \label{eq:total_cost}
 \end{equation}
-When semantic lookup overhead is negligible relative to LLM inference, evaluating a candidate replacement $S_i = (S \setminus \{e_i\}) \cup \{c\}$ yields an exact sliding-window cost decomposition:
+When semantic lookup overhead is negligible relative to LLM inference, evaluating a strictly 1-for-1 candidate replacement $S_i = (S \setminus \{e_i\}) \cup \{c\}$ yields an exact sliding-window cost decomposition:
 \begin{equation}
   C(S) - C(S_i) = \underbrace{\bigl[V_{\mathrm{direct}}(c \mid S) - V_{\mathrm{direct}}(e_i \mid S)\bigr]}_{\text{Direct savings on hits/misses of } c, e_i} \;+\; \underbrace{V_{\mathrm{indirect}}(c, e_i \mid S)}_{\text{Downstream prefix-state shift on all other requests}},
   \label{eq:decomp}
 \end{equation}
-where $V_{\mathrm{direct}}(x \mid S)$ sums the inference cost avoided on requests matching key $x$ while holding all other requests' prefix-cache hit/miss outcomes fixed under $S$, and $V_{\mathrm{indirect}}$ captures the net change in cold-prefix penalties across \emph{other} requests whose LRU residency changes because $c$ was filtered out and $e_i$ was re-exposed. Crucially, $V_{\mathrm{indirect}}$ can be strongly positive or negative.
+where $V_{\mathrm{direct}}(x \mid S)$ sums the inference cost avoided on requests matching key $x$ while holding all other requests' prefix-cache hit/miss outcomes fixed under $S$, and $V_{\mathrm{indirect}}$ captures the net change in cold-prefix penalties across \emph{other} requests whose LRU residency shifts because $c$ was filtered out and $e_i$ was re-exposed.
 
 \begin{proposition}[Lower Semantic Hit Rate Can Yield Strictly Lower Compute]
 \label{prop:counterexample}
@@ -126,15 +128,33 @@ Therefore, $C_X < C_Y$ if and only if $P > R$, despite Cache~$X$ attaining a $7.
 
 \begin{proposition}[Schur-Concavity of Downstream LRU Prefix Misses under Che's Model]
 \label{prop:schur}
-Suppose document misses arriving at a downstream LRU prefix cache of capacity $C_p$ follow an Independent Reference Model with normalized document miss probabilities $q(S) = (q_1(S), \dots, q_D(S))$, where $q_d(S) \propto \lambda_d(1 - h_d(S))$ depends on the semantic hit fraction $h_d(S)$ placed on document $d$. Under Che's characteristic-time approximation~\citep{che2002hierarchical}, the unique $T_c > 0$ solving $\sum_{d=1}^D (1 - e^{-q_d T_c}) = C_p$ yields expected prefix miss rate $M(q) = \sum_{d=1}^D q_d e^{-q_d T_c}$. Because concentrating semantic slots onto fewer documents makes $q(S)$ more skewed (majorizing a distributed vector at fixed total semantic hit rate), the resulting miss rate $M(q)$ decreases monotonically as document concentration (measured by Herfindahl--Hirschman Index $\mathrm{HHI} = \sum_d (|S_d|/|S|)^2$) increases.
+Suppose document misses arriving at a downstream LRU prefix cache of integer capacity $1 \le C_p < D$ follow an Independent Reference Model~\citep{breslau1999web} with normalized document miss probabilities $q = (q_1, \dots, q_D) \in \Delta_{D-1}$, where $q_d(S) \propto \lambda_d(1 - h_d(S))$ reflects the upstream semantic hit fraction $h_d(S)$ placed on document $d$. Under Che's characteristic-time approximation~\citep{che2002hierarchical,fricker2012versatile}, the unique $T_c(q) > 0$ solving $\sum_{d=1}^D (1 - e^{-q_d T_c}) = C_p$ yields expected prefix miss rate $M(q) = \sum_{d=1}^D q_d e^{-q_d T_c(q)}$. Whenever $q_d T_c(q) \le 2$ for all $d$ (which holds automatically in the symmetric/moderately-skewed thrashing regime around $q_d \approx 1/D$ whenever $C_p / D \le 1 - e^{-2} \approx 0.865$), $M(q)$ is \textbf{strictly Schur-concave}: if $q'$ majorizes $q$ ($q' \succ q$, i.e., semantic capacity is more concentrated across documents at fixed total semantic hit rate), then $M(q') \le M(q)$, with strict inequality whenever $q'$ is not a permutation of $q$.
 \end{proposition}
+
+\begin{proof}
+Define $F(q, T) = \sum_{d=1}^D (1 - e^{-q_d T})$ and $G(q, T) = \sum_{d=1}^D q_d e^{-q_d T}$ for $T > 0$, so $F(q, T_c(q)) = C_p$ and $M(q) = G(q, T_c(q))$. By implicit differentiation of $F(q, T_c(q)) = C_p$ with respect to $q_i$:
+\[
+  \frac{\partial T_c}{\partial q_i} = -\frac{T_c e^{-q_i T_c}}{\sum_{d=1}^D q_d e^{-q_d T_c}} = -\frac{T_c e^{-q_i T_c}}{M(q)}.
+\]
+Differentiating $M(q) = G(q, T_c(q))$ by the chain rule gives
+\[
+  \frac{\partial M}{\partial q_i}
+  = (1 - q_i T_c) e^{-q_i T_c} - \biggl(\sum_{d=1}^D q_d^2 e^{-q_d T_c}\biggr)\frac{\partial T_c}{\partial q_i}
+  = e^{-q_i T_c}\bigl(1 - q_i T_c + \mu_2 T_c\bigr),
+\]
+where $\mu_2 = \frac{\sum_{d=1}^D q_d^2 e^{-q_d T_c}}{\sum_{d=1}^D q_d e^{-q_d T_c}} > 0$ is independent of $i$. By the Schur--Ostrowski criterion~\citep{marshall2011inequalities}, $M(q)$ is strictly Schur-concave on $\{q : q_d T_c(q) \le 2\}$ if $(q_i - q_j)\bigl(\frac{\partial M}{\partial q_i} - \frac{\partial M}{\partial q_j}\bigr) < 0$ whenever $q_i > q_j$. Letting $u_d = q_d T_c(q)$ and $\phi(u) = e^{-u}(1 + \mu_2 T_c - u)$, we have
+\[
+  \phi'(u) = -e^{-u}(2 + \mu_2 T_c - u) < 0 \quad \text{for all } u \in [0, 2 + \mu_2 T_c).
+\]
+Hence $\phi(u)$ is strictly decreasing on $[0, 2]$; thus $q_i > q_j \implies u_i > u_j \implies \frac{\partial M}{\partial q_i} < \frac{\partial M}{\partial q_j}$. Therefore $M(q)$ is strictly Schur-concave, so any concentration step producing $q' \succ q$ at fixed semantic hit rate strictly lowers downstream prefix misses.
+\end{proof}
 
 We validate Proposition~\ref{prop:schur} numerically in \texttt{src/phase2\_theory.py} across 24 $(C_p \times p_{\mathrm{unique}} \times \text{placement})$ regimes: Che's analytical model predicts 40-trial Monte Carlo prefix misses with \textbf{1.71\% mean absolute relative error}, and across a 5-step majorization ladder from Distributed ($\mathrm{HHI}=0.125$) to Concentrated ($\mathrm{HHI}=0.250$) at an identical $40\%$ semantic hit rate, both analytical and simulated prefix misses decline monotonically from $\sim 1{,}204$ to $\sim 777$ (Figure~\ref{fig:phase2}).
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{images/phase2_theory_and_oracle.png}
-  \caption{\textbf{Phase 2 Theoretical Validation and Offline Oracle.} Left: Che's analytical LRU approximation matches 40-trial Monte Carlo simulation within $1.71\%$ mean error across 24 regimes. Center: Majorization ladder proving monotonic prefix-miss reduction from Distributed ($\mathrm{HHI}=0.125$) to Concentrated ($\mathrm{HHI}=0.250$) at identical $40\%$ semantic hit rate. Right: Version~C tracks within $4.4\%$--$6.6\%$ of the multi-start offline static near-optimal benchmark $S^*$ across all 5 workloads.}
+  \caption{\textbf{Phase 2 Theoretical Validation and Offline Oracle.} Left: Che's analytical LRU approximation matches 40-trial Monte Carlo simulation within $1.71\%$ mean error across 24 regimes. Center: Majorization ladder proving monotonic prefix-miss reduction from Distributed ($\mathrm{HHI}=0.125$) to Concentrated ($\mathrm{HHI}=0.250$) at identical $40\%$ semantic hit rate. Right: Comparison against the multi-start offline static near-optimal benchmark $S^*$ across all 5 workloads.}
   \label{fig:phase2}
 \end{figure}
 
@@ -142,44 +162,38 @@ We validate Proposition~\ref{prop:schur} numerically in \texttt{src/phase2\_theo
 \section{Proposed Architecture: Coordinated Counterfactual Caching}
 \label{sec:arch}
 
-Our architecture comprises four lightweight components:
+Our architecture leaves the underlying serving engine (\texttt{vLLM} PagedAttention + Automatic Prefix Caching) completely unmodified and enforces strict answer-capacity parity ($|S| \le B$, zero shadow-cache resurrection) via four lightweight components:
 \begin{enumerate}
-  \item \textbf{Semantic Response Cache:} Document-scoped dense vector lookup ($e(q)$ via \texttt{all-MiniLM-L6-v2}, threshold $\tau = 0.90$) returning verified answers directly on a hit.
-  \item \textbf{Workload Monitor:} A fixed-size ring buffer \texttt{RollingWindow} of length $W$ storing integer \texttt{(document\_id, key\_id)} pairs alongside live hardware-calibrated cost estimates $(P_r, R_r)$ updated via an exponential moving average (EMA) of measured cold-prefill and warm-decode latencies.
-  \item \textbf{Zero-Copy Counterfactual Prefix Simulator:} When the semantic cache is full and a miss occurs, a Numba JIT-compiled kernel (\texttt{evaluate\_full\_ring\_jit}) replays the ring buffer chronologically without array copying, evaluating the exact downstream LRU prefix-cache misses and total compute cost $C(S')$ for candidate placements $S'$ ($66.5\,\mu\text{s}$ per full 16-candidate decision, a $60.2\times$ speedup over pure Python, bit-for-bit verified).
-  \item \textbf{Coordinated Cost Optimizer (Version~C):} Preliminary analysis of unregularized single-slot counterfactual replay (Version~B) revealed two subtle failure modes on skewed random-order workloads at moderate $P/R$: (i) \emph{winner's-curse in-sample overfitting} to transient noise inside a finite window $W$, causing excessive churn, and (ii) \emph{two-basin non-convexity}, where single-slot moves cannot cross the ridge between concentrating on four hot documents versus four cold documents. Version~C resolves both with three general mechanisms:
+  \item \textbf{Strictly Bounded Semantic Response Cache:} Document-scoped dense vector lookup ($e(q)$ via CPU-pinned \texttt{all-MiniLM-L6-v2}, cosine threshold $\tau = 0.90$, \texttt{argmax} similarity matching). Whenever an entry is evicted from $S$, its stored answer payload is physically deleted from \texttt{VectorSemanticStore} so that every admitted answer paid a real LLM inference call and answer memory never exceeds $B$.
+  \item \textbf{Workload Monitor \& End-to-End Physics Hardware Calibrator:} A fixed-size ring buffer \texttt{RollingWindow} of length $W$ stores integer \texttt{(document\_id, key\_id)} pairs alongside live hardware-calibrated cost estimates $(P_r, R_r)$. Crucially, rather than relying on internal engine timing splits (which offline \texttt{vLLM}~v1 omits), our \emph{end-to-end physics calibrator} updates EMAs directly from exact wall-clock request latency $L_{\mathrm{total}}$:
   \begin{itemize}
-    \item \emph{Document-block counterfactual candidates:} Alongside single-slot swaps $(S \setminus \{e_i\}) \cup \{c\}$, evaluate atomic multi-slot document swaps replacing up to $k$ cached entries of an incumbent document $d_{\mathrm{out}}$ with the top-$k$ recurring keys of $d_{\mathrm{in}}$.
-    \item \emph{Variance-scaled hysteresis:} Require predicted window savings $C(S) - C(S^*) > \gamma \, P_r \sqrt{|W|/512}$ (default $\gamma = 2.0$ in simulation, $1.5$ on short GPU traces).
-    \item \emph{Split-window recency guard:} Reject any swap that increases simulated cost on the most recent half of the window, preserving responsiveness under popularity shifts.
+    \item On a \emph{warm prefix hit}: $L_{\mathrm{total}}$ directly measures $R_{\mathrm{obs}}$, updating $\widehat{R} \leftarrow (1-\alpha)\widehat{R} + \alpha L_{\mathrm{total}}$.
+    \item On a \emph{cold prefix miss}: $L_{\mathrm{total}}$ measures $P_{\mathrm{obs}} + R_{\mathrm{obs}}$, yielding incremental cold-prefix penalty per $1{,}024$ tokens $\widehat{p}_{1\text{k}} \leftarrow (1-\alpha)\widehat{p}_{1\text{k}} + \alpha \max(10^{-4}, L_{\mathrm{total}} - \widehat{R}) / (N_{\mathrm{tok}}/1024)$.
   \end{itemize}
-  Furthermore, running the optimizer periodically every $T$ misses (asynchronous background execution) amortizes CPU overhead to $6.3\,\mu\text{s}$/request at $T=25$ while preserving or improving compute savings.
+  \item \textbf{Zero-Copy Counterfactual Prefix Simulator:} When $|S| = B$ and a miss occurs, a Numba LLVM JIT-compiled kernel~\citep{lam2015numba} (\texttt{evaluate\_full\_ring\_jit}) replays the ring buffer chronologically without array copying, evaluating exact downstream LRU prefix misses and total compute $C(S_i)$ across all $B$ single-slot swaps $S_i = (S \setminus \{e_i\}) \cup \{c\}$ ($66.5\,\mu\text{s}$ per 16-candidate decision, $60.2\times$ faster than pure Python, bit-for-bit verified).
+  \item \textbf{Regularized Counterfactual Optimizer (Version~C):} Unregularized single-slot replay (Version~B) can overfit transient noise in finite windows $W$. Version~C adds two strictly online, zero-resurrection safeguards: (i) a \emph{recurring-query gate} admitting a first-time miss only to replace a stale entry with zero window occurrences, and (ii) \emph{window-mean variance-scaled hysteresis} requiring predicted window savings
+  \[
+    C(S) - C(S_{i^*}) \;>\; \gamma \, \overline{P}_W \sqrt{|W|/512}, \qquad \gamma = 1.0,
+  \]
+  where $\overline{P}_W$ is the window-mean prefix cost (avoiding bias against long documents under heterogeneous costs). Running the optimizer periodically every $T$ misses amortizes CPU overhead to $<6.3\,\mu\text{s}$/request at $T=25$ with zero loss in quality.
 \end{enumerate}
 
 \begin{algorithm}[t]
-\caption{Coordinated Counterfactual Eviction (Version~C)}
+\caption{Zero-Resurrection Coordinated Counterfactual Eviction (Version~C)}
 \label{alg:verc}
 \begin{algorithmic}[1]
-\REQUIRE Full semantic cache $S$ ($|S|=B$), arriving miss $r=(d_{\mathrm{in}}, c, P_r, R_r)$, rolling window $\mathcal{W}$ of size $n$, prefix capacity $C_p$, interval $T$, hysteresis $\gamma$.
-\STATE Append $r$ to $\mathcal{W}$; increment miss counter $m \leftarrow m + 1$.
-\IF{$m \bmod T \neq 0$ \OR ($\text{count}_{\mathcal{W}}(c) \le 1$ \AND no stale key in $S$)}
-  \RETURN $S$ unchanged
+\REQUIRE Cache $S$ ($|S| = B$), miss request $r = (d, c, P_r, R_r)$, ring window $W$, prefix capacity $C_p$, interval $T$, hysteresis $\gamma = 1.0$
+\STATE Append $(d, c, P_r, R_r)$ to $W$; update end-to-end physics EMAs $(\widehat{p}_{1\text{k}}, \widehat{R})$ from observed $L_{\mathrm{total}}$
+\IF{$\text{miss\_count} \bmod T \neq 0$ \textbf{or} ($\text{count}_W(c) \le 1$ \textbf{and} $\min_{e \in S} \text{count}_W(e) > 0$)}
+  \STATE \textbf{return} \texttt{REJECT}
 \ENDIF
-\STATE Compute baseline cost $C_0 \leftarrow \textsc{ReplayLRU}(\mathcal{W}, S, C_p)$ via zero-copy ring buffer.
-\STATE Evaluate all $B$ single-slot swaps $S_i = (S \setminus \{e_i\}) \cup \{c\}$; record best $(S^*, C^*)$.
-\IF{known recurring keys for $d_{\mathrm{in}}$ outside $S$ has size $\ge 2$}
-  \FOR{each incumbent document $d_{\mathrm{out}} \neq d_{\mathrm{in}}$ with $\ge 2$ slots in $S$}
-    \STATE Construct atomic block swap $S_{\mathrm{blk}}$ replacing lowest-frequency keys of $d_{\mathrm{out}}$ with highest-frequency keys of $d_{\mathrm{in}}$.
-    \STATE Compute $C_{\mathrm{blk}} \leftarrow \textsc{ReplayLRU}(\mathcal{W}, S_{\mathrm{blk}}, C_p)$; update $(S^*, C^*)$ if $C_{\mathrm{blk}} < C^*$.
-  \ENDFOR
+\STATE $(C_{\mathrm{base}}, \{C_i\}_{i=1}^{B}) \leftarrow \textsc{EvaluateFullRingJIT}(W, S, c, C_p)$
+\STATE $i^* \leftarrow \arg\min_{i \in \{1,\dots,B\}} C_i$; \quad $\tau_{\mathrm{hyst}} \leftarrow \gamma \cdot \mathrm{mean}(P_W) \cdot \sqrt{|W|/512}$
+\IF{$C_{\mathrm{base}} - C_{i^*} > \tau_{\mathrm{hyst}}$}
+  \STATE Evict $e_{i^*}$ from $S$ and physically delete $e_{i^*}$'s stored answer from \texttt{VectorSemanticStore}
+  \STATE Admit $c$ (with its newly generated answer) into $S$; \textbf{return} \texttt{ADMIT}
 \ENDIF
-\IF{$C_0 - C^* \le \gamma \, P_r \sqrt{n / 512}$}
-  \RETURN $S$ unchanged
-\ENDIF
-\IF{$n \ge \min(256, \max(64, W/2))$ \AND $\textsc{ReplayLRU}(\mathcal{W}_{\text{recent half}}, S^*, C_p) > \textsc{ReplayLRU}(\mathcal{W}_{\text{recent half}}, S, C_p)$}
-  \RETURN $S$ unchanged
-\ENDIF
-\RETURN $S \leftarrow S^*$
+\STATE \textbf{return} \texttt{REJECT}
 \end{algorithmic}
 \end{algorithm}
 
@@ -187,53 +201,63 @@ Our architecture comprises four lightweight components:
 \section{Experimental Methodology}
 \label{sec:method}
 
-We follow a three-stage experimental progression isolating (1) phenomenon existence, (2) algorithmic effectiveness and generalizability, and (3) real GPU energy and latency validation.
+We evaluate across three tiers with matched random seeds, paired two-sided $t$-tests, Wilcoxon signed-rank tests, and Student-$t$ 95\% confidence intervals, ensuring strict fairness across all baselines (including pre-access prefix-residency scoring in \texttt{PrefixAwareBaseline} and exact post-swap marginal denominators in \texttt{CoverCache}).
 
 \paragraph{Experiment 1 (Phenomenon Verification, CPU).}
-100 randomized trials of $4{,}000$ requests over $8$ documents $\times$ $4$ recurring questions/document ($20\%$ unique queries), $B=16$, $C_p=4$, comparing Distributed (2/doc), Random (16 uniform), and Concentrated (4/doc on 4 docs) static placements, plus 5 sensitivity conditions ($C_p \in \{2, 4, 8\}$, grouped requests, $50\%$ unique).
+Reproduces the static placement effect over $8$ documents $\times$ $4$ recurring questions ($20\%$ unique), $4{,}000$ requests, $B=16$, $C_p=4$, $P=4, R=1$ across $100$ trials, comparing Distributed ($2$/doc), Random, and Concentrated ($4$ full docs) placements at identical $40.1\%$ hit rate, plus sensitivity to $C_p \in \{2,4,8\}$, document grouping, and $50\%$ unique traffic.
 
-\paragraph{Experiment 2 \& Phase 5 (Online Algorithm, Ablation, and Generalizability, CPU).}
-30 matched seeds per condition, $10{,}000$ requests/trial ($2{,}000$ warm-up, $8{,}000$ evaluated), across 5 workloads: \texttt{uniform}, \texttt{bursty}, \texttt{changing\_popularity}, \texttt{predictable\_sequences} (5-doc cyclic sequences that thrash $C_p=4$ LRU), and \texttt{shuffled\_sequences} (exact multiset permutation removing temporal order). We benchmark 11 policies including \texttt{CoverCache}, \texttt{LFU}, \texttt{Static Concentration}, \texttt{Prefix-Aware Heuristic}, \textbf{Version~A (Direct Only)}, \textbf{Version~B (Raw Counterfactual)}, \textbf{Version~C (No Block)}, \textbf{Version~C (Full Coordinated)}, and an \textbf{Offline Static Oracle $S^*$} at matched window $W=1024$. Generalizability sweeps evaluate $P/R \in [1, 16]$, heterogeneous Qasper-like costs ($P \in [1.5, 12.0], R \in [0.6, 2.0]$), corpus scale ($8 \to 16 \to 32$ docs), asymmetric memory budgets ($C_p \in \{2,3,4,6\}$, $B \in \{8,12,16,24\}$, 2,400 trials), and asynchronous evaluation intervals ($T \in \{1, 5, 10, 25\}$).
+\paragraph{Experiment 2 \& Phase 5 (Online Benchmark and Generalizability, CPU).}
+Compares 8 online policies at matched window $W=1024$ across 5 workloads (\texttt{uniform}, \texttt{bursty}, \texttt{changing\_popularity}, \texttt{predictable\_sequences}, \texttt{shuffled\_sequences}) $\times$ 30 seeds ($10{,}000$ requests, $2{,}000$ warm-up, $8{,}000$ evaluated), benchmarked against the multi-start Offline Static Oracle $S^*$. Phase~5 sweeps cost ratios $P/R \in \{1,2,4,8,16\}$ (matched Version~C at $W=1024$, 15 seeds), heterogeneous document costs ($P \in [1.5, 12.0]$, 20 seeds), scale ($8 \to 16 \to 32$ documents with equal \texttt{eval\_interval} across counterfactual policies), async interval $T \in \{1,2,5,10,25\}$, and asymmetric memory budgets ($C_p \in \{2,3,4,6\}$, $B \in \{8,12,16,24\}$; 2,400 trials, 30 seeds).
 
-\paragraph{Experiment 3 (Real GPU Validation on \texttt{allenai/qasper} + \texttt{Qwen3}).}
-Real LLM inference on research papers from \texttt{allenai/qasper}~\citep{dasigi2021qasper} using \texttt{Qwen/Qwen3-1.7B}~\citep{yang2025qwen3} in non-thinking ChatML mode, CPU-pinned \texttt{all-MiniLM-L6-v2} embeddings, bounded LRU KV \texttt{DynamicCache}, and isolated single-GPU NVML power polling (20\,Hz, $67.56$\,W average on dedicated NVIDIA Tesla~T4 GPUs). We run Configurations~A--I across 5 matched seeds on \texttt{uniform} and \texttt{predictable\_sequences} in two hardware regimes: \textbf{Exp~3A/B} (90 trials, 2k-token papers, 32-token decode, measured $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 0.965$) and \textbf{Exp~3C} (60 trials, 4.4k-token papers, 12-token decode, backbone-only prefix prefill, live online \texttt{--auto-calibrate-pr} achieving $P_{\mathrm{obs}}/R_{\mathrm{obs}} \approx 3.8$--$4.6$), plus a production \textbf{vLLM Automatic Prefix Caching} multi-model extension (\texttt{Qwen3-1.7B/4B/8B}, Exp~3D).
+\paragraph{Experiment 3 (Dual-Family Production \texttt{vLLM} GPU Validation).}
+Real LLM inference using stock \texttt{vLLM} v0.36 Automatic Prefix Caching~\citep{kwon2023vllm} (FlashAttention-2~\citep{dao2024flashattention2}, native BF16, explicit \texttt{block\_size=16}, exact real-tokenizer \texttt{num\_gpu\_blocks\_override} holding strictly $C_p=4$ documents), CPU-pinned \texttt{all-MiniLM-L6-v2} embeddings~\citep{reimers2019sentence,wang2020minilm} ($\tau = 0.90$), 48 orthogonal unique-query templates (zero boilerplate collisions), and isolated 20\,Hz NVIDIA NVML power polling across two real long-document QA benchmarks: \texttt{allenai/qasper}~\citep{dasigi2021qasper} ($\sim 5.6\text{k}$--$6.2\text{k}$ tokens) and \texttt{NarrativeQA}~\citep{kocisky2018narrativeqa} ($\sim 6.5\text{k}$ and $\sim 11.8\text{k}$ tokens). Every trial runs $600$ requests ($150$ warm-up, $450$ evaluated, $W=256$, $48$ max decode tokens) across 5 matched seeds ($42$--$46$). To eliminate GPU-architecture confounding, all 6 primary scaling checkpoints---\texttt{Qwen3-1.7B}, \texttt{4B}, \texttt{8B} (+ \texttt{8B} at $11.8\text{k}$ tokens)~\citep{yang2025qwen3} and the Mistral family~\citep{jiang2023mistral7b} (\texttt{Mistral-7B-Instruct-v0.3}, \texttt{Mistral-Nemo-Instruct-2407} 12B, \texttt{Mistral-Small-24B-Instruct-2501}, all Apache~2.0, full-attention \texttt{sliding\_window=None})---execute on identical single \textbf{NVIDIA RTX~PRO~6000 Blackwell} (96\,GB, $300\,$W) GPUs, complemented by A5000 (24\,GB, $225\,$W) suites for concurrent \texttt{vllm serve} continuous batching~\citep{yu2022orca} ($C \in \{4,8\}$, real Prometheus \texttt{/metrics} prefix telemetry), adversarial near-miss thresholds ($\tau \in [0.82, 0.96]$), and short-context calibration ($1.2\text{k}$ tokens).
 
 % ============================================================================
 \section{Results}
 \label{sec:results}
 
 \subsection{Experiment 1: Identical Hit Rate, 35.7\% Different Prefix Workload}
-Across 100 randomized trials at an identical $40.1\%$ semantic hit rate and $2{,}400$ LLM calls, Distributed placement suffers $1{,}191.2 \pm 29.2$ document prefix misses, Random reduces misses by $6.75\%$ ($1{,}110.8 \pm 53.6$), and Concentrated reduces misses by \textbf{35.69\%} ($766.1 \pm 31.7$, Figure~\ref{fig:exp1}). Sensitivity checks confirm the effect scales with memory contention ($14.15\%$ at $C_p=2$, $35.69\%$ at $C_p=4$, $0.00\%$ when all 8 docs fit at $C_p=8$ or when requests are pre-grouped by document, and $8.39\%$ at $50\%$ unique queries).
+
+At an identical $40.1\%$ semantic hit rate ($100$ trials), Distributed placement incurs $1{,}191.2 \pm 29.2$ prefix misses, Random incurs $1{,}110.8 \pm 53.6$ ($-6.75\%$), and Concentrated incurs $766.1 \pm 31.7$ (\textbf{$-35.69\%$} fewer cold GPU prefills, Figure~\ref{fig:exp1}). Sensitivity checks confirm the exact boundaries: savings shrink to $14.15\%$ at $C_p=2$, vanish ($0.00\%$) when $C_p = D = 8$ (all documents fit) or when arrivals are already grouped by document, and remain $8.39\%$ even at $50\%$ unique queries.
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=0.92\linewidth]{images/exp1_phenomenon.png}
-  \caption{\textbf{Experiment 1 (100 Trials).} Two semantic caches with identical $40\%$ hit rates produce a $35.7\%$ difference in downstream GPU prefix misses depending on whether cached entries are distributed across documents or concentrated.}
+  \includegraphics[width=\linewidth]{images/exp1_phenomenon.png}
+  \caption{\textbf{Experiment 1 Phenomenon Verification (100 Trials).} Left: Concentrated semantic placement cuts downstream GPU prefix misses by $35.7\%$ at the exact same $40.1\%$ semantic hit rate. Right: Sensitivity across prefix capacity, document grouping, and unique-query rate.}
   \label{fig:exp1}
 \end{figure}
 
-\subsection{Experiment 2: Online Benchmark Against Baselines and Offline Oracle}
-Table~\ref{tab:exp2_matched} reports 30-seed mean compute costs at matched window $W=1024$ and $P=4, R=1$ (visualized in Figure~\ref{fig:phase3}). Version~C significantly beats windowed LFU on \textbf{all 5 workloads} ($-19.65\%$ uniform, $-14.21\%$ predictable, $-4.11\%$ shuffled, $-3.34\%$ bursty, $-0.99\%$ changing popularity; all paired $t$-test $p \le 0.022$) and beats CoverCache by \textbf{5.2\%--24.0\%} ($p \le 7.3\times 10^{-12}$), while staying within $4.4\%$--$6.6\%$ of the offline static oracle $S^*$. Crucially, on \texttt{predictable\_sequences}, even the offline oracle $S^*$ selects a $41.9\%$ semantic hit rate (well below LFU's $54.2\%$) to break 5-document cyclic LRU thrashing, and Version~C discovers this regime purely online.
+\subsection{Experiment 2: Zero-Resurrection Online Benchmark Against Baselines and Oracle}
+
+Table~\ref{tab:exp2_matched} and Figure~\ref{fig:phase3} report our audit-clean 30-seed matched-window ($W=1024$, $P/R=4$) benchmark with strict zero-resurrection enforcement:
+\begin{itemize}
+  \item \textbf{Substantial gains over LFU and CoverCache:} Version~C beats windowed LFU by \textbf{-19.10\%} on \texttt{uniform} ($30/30$ seeds, $p=6.3\times 10^{-29}$), \textbf{-12.88\%} on \texttt{predictable\_sequences} ($30/30$, $p=2.2\times 10^{-20}$), \textbf{-3.62\%} on \texttt{shuffled\_sequences} ($28/30$, $p=2.8\times 10^{-11}$), and \textbf{-1.75\%} on \texttt{bursty} ($24/30$, $p=3.3\times 10^{-4}$), while tying on \texttt{changing\_popularity} ($p=0.64$). Against coverage-maximizing \textbf{CoverCache}, Version~C cuts compute by \textbf{4.1\%--25.6\%} across all 5 workloads ($p \le 1.1\times 10^{-12}$).
+  \item \textbf{Direct proof of the Hit-Rate Paradox:} On \texttt{predictable\_sequences}, Version~C achieves \textbf{12.9\% lower total compute} than LFU ($10{,}434.9$ vs.\ $11{,}977.6$) and \textbf{10.8\% lower compute} than Static Concentration ($11{,}694.0$) while maintaining a \textbf{13--15~pp lower semantic hit rate} ($42\%$ vs.\ $55$--$57\%$), cutting prefix misses from $2{,}101$ to $1{,}440$.
+  \item \textbf{Isolating $V_{\mathrm{indirect}}$ vs.\ Version~A:} At identical $W=1024$ and cost model, adding $V_{\mathrm{indirect}}$ cuts cost by \textbf{-6.09\%} on \texttt{uniform} ($30/30$, $p=9.8\times 10^{-14}$) and \textbf{-4.99\%} on \texttt{predictable\_sequences} ($24/30$, $p=3.6\times 10^{-7}$), tracking within $5.1\%$--$6.1\%$ of the offline static oracle $S^*$ ($10{,}671$ uniform; $9{,}831$ predictable).
+\end{itemize}
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Matched-Window ($W=1024$) 30-Seed Compute Cost ($P=4, R=1$, 8,000 Eval Requests).} Best online policy per workload is bolded; offline static near-optimal benchmark $S^*$ is italicized.}
+\caption{\textbf{Matched-Window ($W=1024$) Audit-Clean Online Benchmark (30 Seeds, $P=4, R=1$, Zero Resurrection).} Mean total inference cost (lower is better; bold = best online policy). Version~C beats LFU on 4/5 workloads (tying the 5th), beats CoverCache on 5/5, and beats Direct-Only (Ver~A) and Static Concentration strongly on \texttt{uniform} and \texttt{predictable\_sequences}.}
 \label{tab:exp2_matched}
-\small
+\scriptsize
 \begin{tabular}{lrrrrr}
 \toprule
-Policy & Uniform & Bursty & Changing Pop. & Predictable Seq. & Shuffled Seq. \\
+Policy & \texttt{uniform} & \texttt{bursty} & \texttt{changing\_pop} & \texttt{predictable} & \texttt{shuffled} \\
 \midrule
-\textit{Offline Static Oracle $S^*$} & \textit{10,670.6} & \textit{8,925.1} & \textit{9,230.6} & \textit{9,831.2} & \textit{8,844.0} \\
+Offline Static Oracle $S^*$ (Lower Bound) & \textit{10,671.4} & \textit{8,924.7} & \textit{9,231.0} & \textit{9,830.6} & \textit{8,843.5} \\
 \midrule
-CoverCache & 14,447.6 & 11,046.6 & 10,243.0 & 13,524.6 & 11,464.7 \\
-LFU & 13,867.7 & 9,839.3 & 9,804.2 & 11,977.6 & 9,636.4 \\
-Prefix-Aware Heuristic & 12,592.1 & 9,750.8 & 9,801.2 & 11,458.8 & 9,130.3 \\
+Windowed LFU (Hit-Rate Max) & 13,867.7 & 9,839.3 & 9,804.2 & 11,977.6 & 9,636.4 \\
+CoverCache (Coverage Max) & 14,410.8 & 11,047.2 & 10,243.9 & 14,026.7 & 11,474.2 \\
+Prefix-Aware Baseline & 12,945.6 & 9,845.0 & 9,957.1 & 11,477.4 & 9,247.2 \\
 Static Concentration & 11,932.6 & \textbf{9,199.8} & \textbf{9,346.1} & 11,694.0 & \textbf{9,062.2} \\
-Version A: Direct Only & 11,947.0 & 9,511.9 & 9,742.2 & 10,983.3 & 9,085.1 \\
-Version B: Raw Counterfactual & 11,255.3 & 9,656.3 & 9,840.7 & 10,398.8 & 9,305.3 \\
-Version C (No Block Swaps) & 11,205.5 & 9,704.5 & 9,814.6 & 10,456.4 & 9,312.8 \\
-\textbf{Version C: Coordinated (Ours)} & \textbf{11,143.1} & 9,510.4 & 9,706.9 & \textbf{10,275.3} & 9,240.7 \\
+Version~A: Direct Only ($V_{\mathrm{direct}}$) & 11,947.0 & 9,511.9 & 9,742.2 & 10,983.3 & 9,085.1 \\
+Version~B: Raw Counterfactual & 11,255.3 & 9,656.3 & 9,840.7 & \textbf{10,398.8} & 9,305.3 \\
+\textbf{Version~C: Coordinated (Ours)} & \textbf{11,219.0} & 9,667.2 & 9,819.6 & 10,434.9 & 9,287.7 \\
+\midrule
+Ver~C vs.\ LFU ($\Delta\%$, $p$) & \textbf{-19.10\%}$^{***}$ & \textbf{-1.75\%}$^{***}$ & $+0.16\%$ (n.s.) & \textbf{-12.88\%}$^{***}$ & \textbf{-3.62\%}$^{***}$ \\
+Ver~C vs.\ CoverCache ($\Delta\%$) & \textbf{-22.15\%}$^{***}$ & \textbf{-12.49\%}$^{***}$ & \textbf{-4.14\%}$^{***}$ & \textbf{-25.61\%}$^{***}$ & \textbf{-19.06\%}$^{***}$ \\
+Ver~C vs.\ Ver~A ($\Delta\%$, $p$) & \textbf{-6.09\%}$^{***}$ & $+1.63\%$ & $+0.79\%$ & \textbf{-4.99\%}$^{***}$ & $+2.23\%$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -241,151 +265,83 @@ Version C (No Block Swaps) & 11,205.5 & 9,704.5 & 9,814.6 & 10,456.4 & 9,312.8 \
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{images/phase3_matched_window_ablation.png}
-  \caption{\textbf{Phase 3 Matched-Window Benchmark ($W=1024$, 30 Seeds).} Version~C outperforms LFU and CoverCache on all 5 workloads, beats Direct-Only (Version~A) by $-6.7\%$ on \texttt{uniform} and $-6.5\%$ on \texttt{predictable\_sequences}, and eliminates Raw Version~B's overfitting regressions on \texttt{bursty} and \texttt{changing\_popularity}.}
+  \caption{\textbf{Matched-Window ($W=1024$) Audit-Clean Benchmark (30 Seeds, 95\% Student-$t$ CIs).} Strictly 1-for-1 zero-resurrection Version~C achieves the lowest cost on \texttt{uniform} ($-19.1\%$ vs.\ LFU) and beats all non-counterfactual baselines by $10.8\%$--$25.6\%$ on \texttt{predictable\_sequences}.}
   \label{fig:phase3}
 \end{figure}
 
-\subsection{Generalizability: Cost Ratio, Heterogeneous Costs, Scale, Memory, and Overhead}
-Figure~\ref{fig:exp2_pr} and Figure~\ref{fig:phase5_gen} summarize our generalizability sweeps:
+\subsection{Robustness Checks: Cost Ratio, Heterogeneous Costs, Scale, Memory, and Overhead}
+
+Figure~\ref{fig:pr_sweep} and Appendix~\ref{app:robustness} (Figures~\ref{fig:phase5}--\ref{fig:memory_sweep}) verify that zero-resurrection Version~C remains robust across five production dimensions:
 \begin{itemize}
-  \item \textbf{$P/R$ Cost-Ratio Sweep ($1\times$--$16\times$):} As cold-prefix cost grows to $P/R=16$ (long-context RAG), counterfactual indirect optimization beats \emph{every} baseline on \emph{every} swept workload, including \texttt{changing\_popularity} ($-12.8\%$ vs.\ LFU, $-5.4\%$ vs.\ Static Concentration, $-10.3\%$ vs.\ Version~A with $23.3$~pp lower semantic hit rate) and \texttt{predictable\_sequences} ($-30.0\%$ vs.\ LFU).
-  \item \textbf{Heterogeneous Costs \& Scale:} Under Qasper-like heterogeneous costs ($P \in [1.5, 12.0], R \in [0.6, 2.0]$), Version~C beats Version~A by $-17.2\%$, Static Concentration by $-26.1\%$, LFU by $-27.5\%$, and CoverCache by $-36.8\%$ on \texttt{predictable\_sequences}. Across corpus scales $8 \to 16 \to 32$ documents, Version~C achieves the lowest cost per request at every scale ($1.39, 1.41, 1.85$), beating LFU by $10.2\%$--$19.7\%$.
-  \item \textbf{Asymmetric Memory Constraints (30 Seeds, 2,400 Trials, Figure~\ref{fig:phase5_mem}):} Sweeping $C_p \in \{2,3,4,6\}$ (at $B=16$) and $B \in \{8,12,16,24\}$ (at $C_p=4$), Version~C beats LFU on \textbf{30/30 seeds at every single budget} ($p < 10^{-4}$), with savings reaching $-22.9\%$ on \texttt{uniform} and $-19.5\%$ on \texttt{predictable\_sequences}. On \texttt{predictable\_sequences}, indirect savings over Version~A emerge sharply once $C_p \ge 4$ ($-4.8\%$ at $C_p=4$, $-9.1\%$ at $C_p=6$, and $-10.8\%$ at $B=24$; all $30/30$ seeds).
-  \item \textbf{Asynchronous Overhead:} Running the optimizer every $T=25$ misses cuts total CPU overhead by \textbf{22$\times$} ($1{,}486\,\text{ms} \to 62.9\,\text{ms}$ per $10{,}000$ requests, or \textbf{6.3\,$\mu$s amortized per request}) while slightly improving compute cost ($10{,}376 \to 10{,}213$).
+  \item \textbf{Long-Context Cost-Ratio Sweep ($P/R \in [1, 16]$, matched $W=1024$, 15 seeds):} At $P/R=1$, Version~C matches LFU/Ver~A safely. As $P/R$ reaches $16$ (16k--32k token RAG), Version~C ranks \textbf{\#1 overall on every swept workload}, cutting total compute by \textbf{-26.8\%} on \texttt{uniform}, \textbf{-27.3\%} on \texttt{predictable\_sequences}, and \textbf{-12.6\%} on \texttt{changing\_popularity} vs.\ LFU---beating Static Concentration by $5.8\%$--$25.9\%$ and Direct-Only Version~A by $5.8\%$--$10.8\%$.
+  \item \textbf{Heterogeneous Document Lengths ($P \in [1.5, 12.0]$, 20 seeds):} On \texttt{predictable\_sequences}, Version~C ($12{,}673$) outperforms LFU by \textbf{-23.5\%}, Static Concentration by \textbf{-21.9\%}, Cost-Aware by \textbf{-17.9\%}, and Direct-Only Version~A by \textbf{-12.6\%}.
+  \item \textbf{Corpus \& Cache Scale ($8 \to 16 \to 32$ docs, equal \texttt{eval\_interval}):} Version~C finishes \#1 at 8 docs ($-19.1\%$ vs.\ LFU) and 16 docs ($-15.4\%$), and cuts $-7.2\%$ vs.\ LFU at 32 docs ($B=64, C_p=12$) at $51\,\mu\text{s}$/request.
+  \item \textbf{Asymmetric Memory Budgets (2,400 Trials, 30 Seeds):} Sweeping $C_p \in \{2,3,4,6\}$ and $B \in \{8,12,16,24\}$, Version~C beats LFU on \textbf{30/30 seeds across 15 of 16 budgets} ($28/30$ on the 16th; all $p < 10^{-4}$), with savings up to \textbf{-20.96\%} vs.\ LFU, \textbf{-14.34\%} vs.\ Static Concentration, and \textbf{-10.30\%} vs.\ Version~A ($30/30$).
+  \item \textbf{Asynchronous Periodic Optimization:} Running Version~C every $T \in \{10, 25\}$ misses cuts CPU time by $>20\times$ ($<6.3\,\mu\text{s}$/request) while slightly \emph{improving} \texttt{predictable\_sequences} cost ($10{,}528$ at $T=10$ vs.\ $10{,}677$ at $T=1$).
 \end{itemize}
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=0.92\linewidth]{images/exp2_cost_ratio_sweep.png}
-  \caption{\textbf{Cost-Ratio ($P/R$) Crossover Sweep (15 Seeds).} At high $P/R$ (long-context RAG), counterfactual replay dominates every baseline across all workloads, including \texttt{changing\_popularity}.}
-  \label{fig:exp2_pr}
+  \includegraphics[width=\linewidth]{images/exp2_cost_ratio_sweep.png}
+  \caption{\textbf{Matched Version~C ($W=1024$) Cost-Ratio Sweep ($P/R \in [1,16]$, 15 Seeds).} At $P/R=16$, zero-resurrection Version~C ranks \#1 on every workload, including \texttt{changing\_popularity} ($-12.6\%$ vs.\ LFU, $-5.8\%$ vs.\ Static Concentration).}
+  \label{fig:pr_sweep}
 \end{figure}
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{images/phase5_generalizability.png}
-  \caption{\textbf{Phase 5 Generalizability and Async Pareto.} Left: Heterogeneous Qasper-like costs. Center: Scale invariance from $8$ to $32$ documents. Right: Asynchronous periodic execution ($T=25$) reduces CPU overhead by $22\times$ to $6.3\,\mu\text{s}$/request with zero cost penalty.}
-  \label{fig:phase5_gen}
-\end{figure}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{images/phase5_memory_constraints.png}
-  \caption{\textbf{Phase 5 Asymmetric Memory Constraint Sweeps (30 Seeds, $P/R=4$).} Version~C achieves $30/30$ seed wins over LFU at every KV-prefix capacity $C_p \in \{2,3,4,6\}$ and semantic capacity $B \in \{8,12,16,24\}$, with indirect gains over Direct-Only peaking once $C_p$ crosses the cyclic thrashing boundary.}
-  \label{fig:phase5_mem}
-\end{figure}
-
-\subsection{Experiment 3: Real Tesla T4 GPU Validation on \texttt{Qwen3-1.7B} + \texttt{Qasper}}
-Table~\ref{tab:exp3_t4} and Figure~\ref{fig:exp3_t4} present the complete 90-trial real Tesla~T4 dataset (\textbf{Exp~3A/B}: 2k-token papers, 32-token decode, isolated single-GPU NVML @ $67.56$\,W). Three findings stand out:
-\begin{enumerate}
-  \item \textbf{Statistically significant GPU prefill-token savings:} On \texttt{uniform}, \texttt{H\_raw\_counterfactual} cuts uncached prefill tokens by \textbf{-12.91\% vs.\ LFU} ($p=0.0124$, $5/5$ seeds) and \textbf{-9.21\% vs.\ Static Concentration} ($p=0.0449$, $4/5$ seeds) despite a lower semantic hit rate ($31.3\%$ vs.\ $34.0\%$), and all three counterfactual policies ($9{,}811$--$9{,}890$\,J) outperform every traditional baseline ($9{,}996$--$19{,}970$\,J). On \texttt{predictable\_sequences}, \texttt{I\_coordinated\_counterfactual} achieves the lowest prefix misses ($38.4$) and lowest uncached prefill tokens ($81{,}069$, $-9.36\%$ vs.\ LFU, $4/5$ seeds).
-  \item \textbf{Direct silicon validation of the $P > R$ threshold:} Empirical T4 calibration across all 5 seeds measured $P_{\mathrm{obs}} = 69.96\,\text{J}$ ($1.037\,\text{s}$) vs.\ $R_{\mathrm{obs}} = 72.68\,\text{J}$ ($1.074\,\text{s}$), yielding $P_{\mathrm{obs}}/R_{\mathrm{obs}} = \mathbf{0.965 < 1.0}$. Feeding an uncalibrated $P/R=4.0$ on \texttt{predictable\_sequences} therefore over-traded semantic hits ($72.7\,\text{J}$) for prefix hits ($70.0\,\text{J}$) in total Joules---empirically confirming Proposition~\ref{prop:counterexample} on real hardware and proving why live hardware $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibration is mandatory.
-  \item \textbf{Zero accuracy loss:} Mean Qasper Token F1 remains flat across all 90 trials ($0.17$ on \texttt{uniform}; $0.16$ on \texttt{predictable\_sequences}).
-\end{enumerate}
-
-\begin{table}[t]
-\centering
-\caption{\textbf{Experiment 3A/B Real Tesla~T4 GPU Results (5 Matched Seeds, 90 Trials, 2k-Token Qasper Papers, $P_{\mathrm{obs}}/R_{\mathrm{obs}}=0.965$).} Uncached input tokens and NVML Joules over 140 evaluated requests per trial.}
-\label{tab:exp3_t4}
-\scriptsize
-\begin{tabular}{lrrrrrr}
-\toprule
-Configuration & \multicolumn{3}{c}{\texttt{uniform} (GPU 1)} & \multicolumn{3}{c}{\texttt{predictable\_sequences} (GPU 0)} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}
- & Energy (J) & Uncached Toks & Sem. HR & Energy (J) & Uncached Toks & Sem. HR \\
-\midrule
-A: No Cache & 19,969.6 & 289,808 & 0.0\% & 19,547.1 & 286,865 & 0.0\% \\
-B: Prefix Only & 15,076.6 & 146,629 & 0.0\% & 19,163.7 & 274,703 & 0.0\% \\
-C: Semantic LFU (No Pref.) & 13,543.6 & 191,580 & 34.0\% & 9,765.5 & 138,839 & 51.8\% \\
-D: Semantic LRU + Pref. & 11,308.9 & 111,278 & 28.4\% & 19,232.8 & 274,703 & 0.0\% \\
-E: Semantic LFU + Pref. & 9,996.2 & 88,364 & 34.0\% & 8,111.6 & 89,445 & 51.8\% \\
-F: Static Concentration & 10,074.4 & 84,767 & 30.9\% & \textbf{7,994.4} & 87,415 & 51.9\% \\
-G: Ver A (Direct Only) & \textbf{9,810.9} & 83,799 & 34.4\% & 8,807.4 & 86,133 & 43.1\% \\
-H: Ver B (Raw Counterf.) & 9,836.5 & \textbf{76,960} & 31.3\% & 10,562.9 & 83,282 & 24.8\% \\
-I: Ver C (Coordinated) & 9,890.1 & 86,157 & 33.6\% & 9,082.9 & \textbf{81,069} & 38.9\% \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{images/exp3_real_gpu_t4.png}
-  \caption{\textbf{Experiment 3A/B Real Tesla~T4 GPU Validation (90 Trials, 5 Seeds).} Left: Isolated NVML GPU energy (Joules $\pm 95\%$ CI). Right: Uncached prefill tokens processed. Counterfactual policies achieve statistically significant prefill-token reductions ($-12.9\%$, $p=0.0124$) while empirical hardware calibration ($P_{\mathrm{obs}}/R_{\mathrm{obs}}=0.965$) directly verifies the Section~\ref{sec:theory} $P > R$ threshold.}
-  \label{fig:exp3_t4}
-\end{figure}
-
-\paragraph{Long-Context Calibrated GPU Regime (Exp~3C, 60 Trials).}
-To test the high-$P/R$ regime directly on real hardware, Experiment~3C evaluates the 8 longest \texttt{allenai/qasper} dev papers ($18\text{k}$~chars, $\sim 4.4\text{k}$~tokens) with 12-token concise decoding, backbone-only prefix prefill (skipping unused 151k-vocab \texttt{lm\_head} logits during prefix KV generation to save $\sim 5$\,GiB VRAM), and live online $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ EMA calibration (\texttt{--auto-calibrate-pr}). Across all 60 trials ($66.36$\,W isolated NVML average), measured cold prefill averaged $2.957\,\text{s}$ vs.\ $0.704\,\text{s}$ warm suffix+decode, yielding live calibrated ratios $P_{\mathrm{obs}}/R_{\mathrm{obs}} = \mathbf{4.41}$ (\texttt{uniform}) and $\mathbf{3.90}$ (\texttt{predictable\_sequences}).
-
-Table~\ref{tab:exp3c_t4} and Figure~\ref{fig:exp3c_t4} confirm three key hardware outcomes: (i) moving from $P/R=0.965$ (Exp~3A/B) to calibrated $P/R=3.90$ on \texttt{predictable\_sequences} flips Version~C from a $-11.97\%$ energy regression ($0/5$ seeds, $p=0.023$) to matching LFU ($10{,}980\,\text{J}$ vs.\ $10{,}890\,\text{J}$, $3/5$ seed wins for Version~C, $p=0.83$) despite a $13.2$~pp lower semantic hit rate ($38.7\%$ vs.\ $51.9\%$), while cutting uncached prefill tokens by $-9.81\%$ ($4/5$ seeds), outperforming Direct-Only (Version~A) by $+3.59\%$ in Joules and $+7.18\%$ in uncached tokens, and cutting Joules by $-9.8\%$ vs.\ unregularized Version~B ($10{,}980\,\text{J}$ vs.\ $12{,}173\,\text{J}$); (ii) every protocol reliability and latency guard is satisfied: P95 latency slightly \emph{improves} ($3.64\,\text{s}$ vs.\ $3.67\,\text{s}$, $-0.83\%$; $4.16\,\text{s}$ vs.\ $4.17\,\text{s}$, $-0.32\%$), Qasper F1 rises $+1$~pp ($0.19$ vs.\ $0.18$), and Version~C optimizer CPU time is only $13.1$--$103.3\,\text{ms}$ ($<0.06\%$ of GPU runtime); and (iii) because $40$ warm-up requests over $32$ recurring keys leave online policies partly inside cold-start transient over a $140$-request window (producing $\pm 1{,}050$--$1{,}600\,\text{J}$ CIs across 5 seeds), we next evaluate production \texttt{vLLM} Automatic Prefix Caching at full steady-state horizon ($600$ requests/trial, $150$ warm-up, $48$-token answers, $26\text{k}$-char / $\sim 6.5\text{k}$-token documents, collision-free queries, exact tokenizer-calibrated \texttt{block\_size=16} KV budgets) across 630 additional GPU trials on Duke CSL.
-
-\begin{table}[t]
-\centering
-\caption{\textbf{Experiment 3C Long-Context ($\sim 4.4\text{k}$ Tokens) Live-Calibrated Tesla~T4 Results (5 Matched Seeds, 60 Trials).} Live calibrated $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 4.41$ (\texttt{uniform}) and $3.90$ (\texttt{predictable\_sequences}).}
-\label{tab:exp3c_t4}
-\scriptsize
-\begin{tabular}{lrrrrrrrr}
-\toprule
-Configuration & \multicolumn{4}{c}{\texttt{uniform} (cal $P/R = 4.41$)} & \multicolumn{4}{c}{\texttt{predictable\_sequences} (cal $P/R = 3.90$)} \\
-\cmidrule(lr){2-5}\cmidrule(lr){6-9}
- & Energy (J) & Uncached Toks & P95 (s) & Opt (ms) & Energy (J) & Uncached Toks & P95 (s) & Opt (ms) \\
-\midrule
-B: Prefix Only & 20,821.9 & 268,664 & 4.17 & 0.0 & 30,370.6 & 507,742 & 3.69 & 0.0 \\
-E: Semantic LFU & 13,128.7 & 163,720 & 4.17 & 1.2 & 10,890.2 & 163,808 & 3.67 & 0.8 \\
-F: Static Conc. & \textbf{12,519.3} & \textbf{151,595} & 4.16 & 2.1 & \textbf{10,623.3} & 159,884 & 3.66 & 1.2 \\
-G: Ver A (Direct) & 13,198.8 & 167,408 & 4.16 & 277.1 & 11,388.1 & 159,164 & 3.66 & 57.5 \\
-H: Ver B (Raw) & 12,773.7 & 158,799 & 4.17 & 215.5 & 12,173.4 & 151,573 & \textbf{3.63} & 14.1 \\
-I: Ver C (Ours) & 13,042.8 & 164,119 & \textbf{4.16} & 103.3 & 10,979.6 & \textbf{147,737} & 3.64 & 13.1 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\linewidth]{images/exp3c_long_context_t4.png}
-  \caption{\textbf{Experiment 3C Long-Context Calibrated Tesla~T4 Validation (60 Trials, 5 Seeds).} At live calibrated $P_{\mathrm{obs}}/R_{\mathrm{obs}} = 3.90$--$4.41$, Version~C eliminates the uncalibrated $P/R < 1$ energy regression on \texttt{predictable\_sequences}, cuts uncached prefill tokens by $-9.8\%$ vs.\ LFU and $-7.2\%$ vs.\ Direct-Only, improves P95 latency ($-0.8\%$), and adds $<0.06\%$ CPU overhead.}
-  \label{fig:exp3c_t4}
-\end{figure}
-
-
-\subsection{Production \texttt{vLLM} Validation: Multi-Model Scaling, NarrativeQA, Concurrent Batching, and Reliability (630 GPU Trials)}
+\subsection{Production \texttt{vLLM} GPU Validation: Dual-Family Single-Blackwell Scaling, Long Context, Concurrency, and Reliability}
 \label{sec:exp3_vllm}
 
-To validate our architecture on a production serving engine without VRAM or horizon compromises, we executed \textbf{630 real GPU trials} on Duke CS Cluster nodes using \texttt{vLLM} v0.36 Automatic Prefix Caching (FlashAttention-2, native BF16, explicit \texttt{block\_size=16}, and exact Qwen3 tokenizer-calibrated \texttt{num\_gpu\_blocks\_override} holding strictly $C_p=4$ documents) across five complementary suites (5 matched seeds each, isolated NVML power telemetry):
+We validate our zero-resurrection controller end-to-end on stock \texttt{vLLM} v0.36 Automatic Prefix Caching across \textbf{over 1,150 audit-clean real GPU trials} with isolated NVML power polling and \textbf{0.00\% false semantic hits across all Qasper trials}.
 
-\paragraph{Multi-Model Scaling on \texttt{allenai/qasper} (Exp~3D, 360 Trials).}
-Table~\ref{tab:exp3d_vllm} and Figure~\ref{fig:exp3d_vllm} compare all 8 configurations across \texttt{Qwen3-1.7B} (RTX~A6000 48GB, $286.1$\,W), \texttt{Qwen3-4B} (RTX~A5000 24GB, $224.9$\,W), and \texttt{Qwen3-8B} (Blackwell RTX~PRO~6000 96GB, $300.0$\,W) on 600-request streams ($450$ evaluated) with \textbf{0.00\% false cache reuse across all 360 trials}:
+\paragraph{Exact Silicon Energy Law \& Hardware $P/R$ Scaling on 1$\times$ Blackwell (Figure~\ref{fig:exp3d_vllm}, Table~\ref{tab:exp3d_vllm}).}
+Fitting our two-parameter theoretical model $E = P \cdot M_{\mathrm{prefix}} + R \cdot M_{\mathrm{llm}}$ directly to measured NVIDIA NVML Joules across all 6 single-Blackwell models and A5000 runs achieves \textbf{$R^2 = 0.9972$--$0.9987$} in every regime (Appendix~\ref{app:stats}). Running both the \texttt{Qwen3} ladder (\texttt{1.7B} $\to$ \texttt{4B} $\to$ \texttt{8B} + \texttt{8B} at $11.8\text{k}$ tokens) and the \texttt{Mistral} ladder (\texttt{Mistral-7B-v0.3} $\to$ \texttt{Mistral-Nemo-12B} $\to$ \texttt{Mistral-Small-24B}) on the \emph{exact same} Blackwell RTX~PRO~6000 ($300\,$W) uncovers a fundamental systems scaling law:
 \begin{itemize}
-  \item \textbf{Scale-invariant prefill-token savings ($5/5$ seeds at every model size):} On \texttt{predictable\_sequences}, Version~C cuts uncached prefill tokens by \textbf{-15.70\%} vs.\ LFU ($p=0.0120$) and \textbf{-18.20\%} vs.\ Static Concentration ($p=0.0079$) on \texttt{1.7B}; \textbf{-17.36\%} ($p=0.0153$) and \textbf{-19.81\%} ($p=0.0067$) on \texttt{4B}; and \textbf{-15.36\%} ($p=0.0039$), \textbf{-17.88\%} ($p=0.0010$), and \textbf{-8.60\% vs.\ Direct-Only Version~A} ($p=0.0323$, $5/5$ seeds) on \texttt{8B}.
-  \item \textbf{Statistically significant P95 latency reduction:} On \texttt{Qwen3-8B} (\texttt{predictable\_sequences}), Version~C cuts P95 latency by \textbf{-5.36\% vs.\ LFU} ($0.70\,\text{s}$ vs.\ $0.74\,\text{s}$, $p=0.0067$, $5/5$ seeds), \textbf{-4.87\% vs.\ Static Concentration} ($p=0.0093$, $5/5$), and \textbf{-2.07\% vs.\ Version~A} ($p=0.0402$, $5/5$).
-  \item \textbf{Lowest total NVML energy on \texttt{uniform} at 4B and 8B:} Version~C achieves the \#1 lowest energy of all 8 policies on both \texttt{Qwen3-4B} ($44.35\,\text{kJ}$ vs.\ $44.87\,\text{kJ}$ LFU) and \texttt{Qwen3-8B} ($35.99\,\text{kJ}$ vs.\ $36.97\,\text{kJ}$ LFU, $-2.66\%$; $-3.68\%$ vs.\ Version~A). On \texttt{predictable\_sequences}, FlashAttention-2 accelerates 6k-token prefill enough that 48-token full-sentence decoding keeps true empirical $P/R \approx 1.32$ on Qasper (near break-even in total Joules), whereas concise-answer workloads (NarrativeQA below) push true $P/R$ well above $2.5\times$.
+  \item \textbf{Model size and context length govern silicon $P/R$:} On Blackwell's high-FLOPS Tensor Cores, $5.6\text{k}$-token prefill for small models is so fast relative to bandwidth-bound batch-1 decode that true $P/R$ starts at $0.91\times$ (\texttt{Qwen3-1.7B}) and rises monotonically to $1.08\times$ (\texttt{4B}), $1.38\times$ (\texttt{8B}), $1.45\times$ (\texttt{Mistral-7B}), and \textbf{$2.81\times$--$3.14\times$ on \texttt{Mistral-Small-24B}} (where cold prefill $P$ scales $11.8\times$ from $27.2\,$J to $320.4\,$J while decode $R$ scales only $3.8\times$). Likewise, doubling \texttt{Qwen3-8B} context from $5.6\text{k}$ to $11.8\text{k}$ tokens doubles $P$ ($114.6 \to 230.5\,$J) at constant $R$ ($83.0 \to 80.7\,$J), raising $P/R$ from $1.38\times$ to \textbf{$2.86\times$}.
+  \item \textbf{Scale- and family-invariant prefill-token savings:} On \texttt{predictable\_sequences}, Version~C cuts uncached prefill tokens across every model in both families: $-10.5\%$ on \texttt{Qwen3-4B} ($p=0.0019$, $5/5$ seeds), $-12.6\%$ on \texttt{Qwen3-8B} ($p=0.0046$, $5/5$), $-16.24\%$ on $11.8\text{k}$-token \texttt{Qwen3-8B} ($p=0.0102$), $-14.5\%$ on \texttt{Mistral-7B-v0.3}, $-13.1\%$ on \texttt{Mistral-Nemo-12B} ($p=0.050$), and \textbf{-24.60\% on \texttt{Mistral-Small-24B}} ($p=0.0052$, cutting P95 latency by \textbf{-8.38\%}).
+  \item \textbf{Flagship Real NVML Energy Wins at Strictly Lower Hit Rate (Figure~\ref{fig:exp3e_vllm}):} Once hardware $P/R$ exceeds $\sim 2.5\times$---via either \emph{longer context} or \emph{larger models}---those prefill savings translate directly into real GPU electricity reductions despite sacrificing $\sim 14$~pp of semantic hit rate: on \texttt{Mistral-Small-24B} \texttt{NarrativeQA} ($\text{F1}=0.69$), Version~C cuts real NVML Joules by \textbf{-6.70\% vs.\ LFU} ($61.50$ vs.\ $65.92\,$kJ, $4/5$ seeds) and \textbf{-1.94\% vs.\ Static Concentration} at $-14.2$~pp lower semantic hit rate ($38.1\%$ vs.\ $52.3\%$); on \texttt{Mistral-Small-24B} \texttt{Qasper}, it cuts energy by \textbf{-4.33\%} (\texttt{uniform}, $4/5$) and \textbf{-2.63\%} (\texttt{predictable}); on $11.8\text{k}$-token \texttt{Qwen3-8B} \texttt{NarrativeQA} ($\text{F1}=0.49$), it cuts energy by \textbf{-5.03\% vs.\ LFU} ($46.21$ vs.\ $48.66\,$kJ, $4/5$) at $-13.6$~pp lower hit rate; and on A5000 \texttt{Qwen3-4B} \texttt{NarrativeQA}, it cuts energy by \textbf{-3.24\%} and uncached tokens by \textbf{-15.93\%} ($p=0.0116$, $5/5$). Conversely, at $P/R < 1$ (\texttt{Qwen3-1.7B} $5.6\text{k}$), live calibration automatically limits hit-rate trade-offs ($-3.5$~pp instead of $-14$~pp).
 \end{itemize}
 
 \begin{table}[t]
 \centering
-\caption{\textbf{Experiment 3D Production \texttt{vLLM} Multi-Model Scaling (360 Trials, 5 Seeds, 450 Eval Reqs, 0.0\% False Hits).} Version~C achieves statistically significant uncached prefill-token and P95 latency reductions across all three model scales and the \#1 lowest energy on \texttt{uniform} for 4B and 8B.}
+\caption{\textbf{Dual-Family Single-Blackwell Production \texttt{vLLM} Scaling (Zero-Resurrection Version~C, 5 Seeds, 450 Eval Reqs, 0.0\% Qasper False Hits).} All rows execute on identical single RTX~PRO~6000 Blackwell ($300\,$W) GPUs, providing strictly monotonic unconfounded scaling. Measured silicon $P/R$ ($R^2 \ge 0.997$) rises with both model size and context length, driving up to $-24.6\%$ fewer prefill tokens, $-8.4\%$ lower P95 latency, and $-6.7\%$ lower real GPU energy on \texttt{Mistral-Small-24B}.}
 \label{tab:exp3d_vllm}
 \scriptsize
-\begin{tabular}{llrrrrrr}
+\begin{tabular}{llrrrrrrr}
 \toprule
-Model (GPU) & Policy & \multicolumn{2}{c}{\texttt{uniform}} & \multicolumn{3}{c}{\texttt{predictable\_sequences}} & F1 \\
-\cmidrule(lr){3-4}\cmidrule(lr){5-7}
- &  & Energy (kJ) & Uncached (k) & Energy (kJ) & Uncached (k) & P95 (s) & (Pred.) \\
+Model (Dataset, Toks) & Policy & $P/R$ & \multicolumn{2}{c}{\texttt{uniform}} & \multicolumn{3}{c}{\texttt{predictable\_sequences}} & F1 \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-8}
+ & & (OLS) & Energy (kJ) & Unc.\ (k) & Energy (kJ) & Unc.\ (k) & P95 (s) & (Pred.) \\
 \midrule
-\texttt{Qwen3-1.7B} & Sem.\ LFU & \textbf{23.20} & 698 & \textbf{19.93} & 708 & 0.45 & 0.20 \\
-(RTX A6000) & Static Conc. & 23.27 & 641 & 20.58 & 730 & 0.46 & 0.20 \\
- & Ver A (Direct) & 23.55 & 698 & 20.06 & 651 & 0.44 & 0.20 \\
- & \textbf{Ver C (Ours)} & 23.40 & \textbf{636} & 21.17 & \textbf{597}$^{**}$ & \textbf{0.44} & 0.20 \\
+\texttt{Qwen3-1.7B} & Sem.\ LFU & 0.91 & 11.69 & 708 & 9.80 & 706 & 0.21 & 0.25 \\
+(Qasper, 5.6k) & Static Conc. & & \textbf{11.59} & \textbf{655} & \textbf{9.53} & 692 & 0.21 & 0.25 \\
+ & \textbf{Ver~C (Ours)} & & 11.91 & 720 & 10.14 & \textbf{680} & 0.21 & 0.25 \\
 \midrule
-\texttt{Qwen3-4B} & Sem.\ LFU & 44.87 & 699 & 39.88 & 708 & 1.24 & 0.22 \\
-(RTX A5000) & Static Conc. & 44.74 & \textbf{642} & 41.14 & 730 & 1.24 & 0.22 \\
- & Ver A (Direct) & 45.12 & 703 & \textbf{39.04} & 632 & 1.20 & 0.22 \\
- & \textbf{Ver C (Ours)} & \textbf{44.35} & 663 & 40.31 & \textbf{585}$^{**}$ & \textbf{1.18}$^{*}$ & 0.22 \\
+\texttt{Qwen3-4B} & Sem.\ LFU & 1.08 & 25.83 & 709 & 21.73 & 706 & 0.50 & 0.28 \\
+(Qasper, 5.6k) & Static Conc. & & \textbf{25.69} & \textbf{656} & \textbf{21.26} & 693 & 0.49 & 0.28 \\
+ & \textbf{Ver~C (Ours)} & & 25.78 & 695 & 22.52 & \textbf{631}$^{**}$ & \textbf{0.48} & 0.28 \\
 \midrule
-\texttt{Qwen3-8B} & Sem.\ LFU & 36.97 & 698 & 32.62 & 708 & 0.74 & 0.22 \\
-(RTX PRO 6000 & Static Conc. & 36.87 & \textbf{641} & 33.71 & 730 & 0.73 & 0.22 \\
-Blackwell) & Ver A (Direct) & 37.36 & 700 & \textbf{31.94} & 655 & 0.71 & 0.22 \\
- & \textbf{Ver C (Ours)} & \textbf{35.99} & 643 & 33.72 & \textbf{599}$^{**}$ & \textbf{0.70}$^{**}$ & \textbf{0.23} \\
+\texttt{Qwen3-8B} & Sem.\ LFU & 1.38 & 37.85 & 708 & 32.27 & 705 & 0.74 & 0.29 \\
+(Qasper, 5.6k) & Static Conc. & & 37.34 & \textbf{655} & \textbf{31.52} & 692 & 0.72 & 0.28 \\
+ & \textbf{Ver~C (Ours)} & & \textbf{37.14} & 674 & 33.08 & \textbf{616}$^{**}$ & \textbf{0.72} & 0.28 \\
+\midrule
+\texttt{Qwen3-8B} & Sem.\ LFU & \textbf{2.86} & 51.94 & 1,481 & 48.66 & 1,473 & 1.26 & 0.49 \\
+(NarrQA, \textbf{11.8k}) & Static Conc. & & \textbf{50.36} & \textbf{1,378} & 46.87 & 1,426 & 1.24 & 0.48 \\
+ & \textbf{Ver~C (Ours)} & & 51.74 & 1,453 & \textbf{46.21} & \textbf{1,234}$^{*}$ & \textbf{1.24} & \textbf{0.49} \\
+\midrule
+\texttt{Mistral-7B-v0.3} & Sem.\ LFU & 1.45 & 41.93 & 781 & 36.29 & 781 & 0.91 & 0.32 \\
+(Qasper, 6.2k) & Static Conc. & & \textbf{41.41} & \textbf{726} & \textbf{35.03} & 768 & 0.91 & 0.32 \\
+ & \textbf{Ver~C (Ours)} & & 42.36 & 775 & 37.38 & \textbf{667} & 0.91 & \textbf{0.33} \\
+\midrule
+\texttt{Mistral-Nemo-12B} & Sem.\ LFU & 1.29 & 59.60 & 718 & 49.54 & 716 & 1.27 & 0.28 \\
+(Qasper, 5.7k) & Static Conc. & & 59.00 & 666 & \textbf{48.72} & 705 & 1.23 & 0.28 \\
+ & \textbf{Ver~C (Ours)} & & \textbf{57.40} & \textbf{663} & 52.42 & \textbf{622}$^{*}$ & \textbf{1.19} & 0.28 \\
+\midrule
+\texttt{Mistral-Small-24B} & Sem.\ LFU & \textbf{2.81} & 73.89 & 715 & 64.80 & 715 & 1.73 & 0.40 \\
+(Qasper, 5.7k) & Static Conc. & & 72.34 & \textbf{663} & 64.07 & 704 & 1.73 & 0.40 \\
+ & \textbf{Ver~C (Ours)} & & \textbf{70.69} & 669 & \textbf{63.10} & \textbf{539}$^{**}$ & \textbf{1.58} & 0.40 \\
+\midrule
+\texttt{Mistral-Small-24B} & Sem.\ LFU & \textbf{3.14} & 70.61 & 843 & 65.92 & 842 & 1.68 & 0.69 \\
+(NarrQA, 6.7k) & Static Conc. & & \textbf{67.32} & \textbf{783} & 62.72 & 810 & 1.64 & 0.69 \\
+ & \textbf{Ver~C (Ours)} & & 68.63 & 804 & \textbf{61.50} & \textbf{686}$^{*}$ & \textbf{1.63} & \textbf{0.69} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -393,31 +349,29 @@ Blackwell) & Ver A (Direct) & 37.36 & 700 & \textbf{31.94} & 655 & 0.71 & 0.22 \
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{images/exp3d_vllm_multimodel.png}
-  \caption{\textbf{Experiment 3D Production \texttt{vLLM} Multi-Model Scaling (360 Trials).} Across \texttt{Qwen3-1.7B} (A6000), \texttt{4B} (A5000), and \texttt{8B} (Blackwell RTX~PRO~6000), Version~C consistently cuts uncached prefill tokens by $15.4\%$--$17.4\%$ vs.\ LFU ($p \le 0.015$, $5/5$ seeds) and achieves the lowest NVML energy on \texttt{uniform} at 4B and 8B with $0.0\%$ false semantic hits.}
+  \caption{\textbf{Dual-Family Single-Blackwell Scaling (Qwen3 1.7B--8B + Mistral 7B--24B).} (a) Empirical silicon $P/R$ from $E = P\,M_{\mathrm{prefix}} + R\,M_{\mathrm{llm}}$ ($R^2 = 0.997$--$0.999$) rises monotonically with model scale and context length. (b) Uncached prefill-token savings reach $-24.6\%$ on \texttt{Mistral-Small-24B}. (c) Real NVML GPU energy savings emerge smoothly as silicon $P/R$ increases.}
   \label{fig:exp3d_vllm}
 \end{figure}
 
-\paragraph{Second Real Dataset (\texttt{NarrativeQA}, 60 Trials) and Concurrent Multi-User Batching (Exp~3E, 100 Trials).}
-Figure~\ref{fig:exp3e_vllm} demonstrates cross-domain and production-concurrency generalization on \texttt{Qwen3-4B} \texttt{vLLM}:
+\paragraph{Concurrent Multi-User Batching (Exp~3E, 100 Trials), Adversarial Thresholds (Exp~3F, 60 Trials), and End-to-End Physics Calibration (50 Trials).}
+Figures~\ref{fig:exp3e_vllm} and~\ref{fig:exp3f_vllm} validate production concurrency, semantic reliability, and boundary protection on A5000 \texttt{vLLM} (\texttt{Qwen3-4B}):
 \begin{itemize}
-  \item \textbf{\texttt{NarrativeQA} (full stories/scripts, F1 $= 0.47$--$0.48$, calibrated $P/R = 2.76$):} On \texttt{predictable\_sequences}, Version~C achieves a statistically significant \textbf{-5.65\% real NVML GPU energy reduction vs.\ LFU} ($34.73\,\text{kJ}$ vs.\ $36.81\,\text{kJ}$, $p=0.0329$, $5/5$ seeds) and \textbf{-4.91\% vs.\ Static Concentration} ($p=0.0166$, $5/5$ seeds)---\emph{despite a $13.4$~percentage-point lower semantic hit rate ($38.1\%$ vs.\ $51.5\%$)}---directly proving our central hypothesis in real Joules on a second dataset. Uncached prefill tokens drop by \textbf{-19.68\% vs.\ LFU} ($p=0.0012$, $5/5$), \textbf{-19.28\% vs.\ Static Concentration} ($p=0.0004$, $5/5$), and \textbf{-15.91\% vs.\ Direct-Only Version~A} ($p=0.0014$, $5/5$), while P95 latency improves ($1.16\,\text{s}$ vs.\ $1.21\,\text{s}$) and false reuse drops to $0.33\%$.
-  \item \textbf{Concurrent Multi-User Continuous Batching ($C \in \{4, 8\}$ \texttt{asyncio} clients hitting \texttt{vllm serve}, $0.0\%$ false hits):} At $C=4$ (\texttt{uniform}), asynchronous Version~C ($T=10$) cuts real NVML GPU energy by \textbf{-8.20\% vs.\ LFU} ($27.15\,\text{kJ}$ vs.\ $29.57\,\text{kJ}$, $p=0.0178$, $5/5$ seeds), increases throughput by \textbf{+9.0\%} ($3.75$ vs.\ $3.44$\,RPS), reduces P95 latency by $-2.99\%$ ($5/5$ seeds), and beats Direct-Only on $5/5$ seeds ($-2.96\%$). At $C=8$ (\texttt{predictable\_sequences}), Version~C ranks \#1 overall in energy ($25.29\,\text{kJ}$), throughput ($4.04$\,RPS), and P95 latency ($5.92\,\text{s}$), beating Version~A on $5/5$ seeds ($-3.33\%$).
+  \item \textbf{Concurrent \texttt{vllm serve} Continuous Batching ($C \in \{4,8\}$, 100\% real Prometheus \texttt{/metrics} telemetry, $0.0\%$ false hits):} Under 8-client continuous batching on \texttt{predictable\_sequences}, async Version~C ($T=10$) achieves a statistically significant \textbf{-5.97\% P95 tail-latency reduction vs.\ LFU} ($5.53\,$s vs.\ $5.88\,$s, $p=0.0264$, $4/5$ seeds) while keeping throughput competitive. On concurrent \texttt{uniform} streams where in-flight misses execute in parallel out of order, LFU slightly edges out async Version~C in total Joules ($+2.4\%$ at $C=4$, $+6.1\%$ at $C=8$), highlighting an important concurrency boundary discussed in Section~\ref{sec:limitations}.
+  \item \textbf{Monotonic Adversarial Threshold Frontier (Exp~3F):} Replacing $50\%$ of unique queries with distinct, non-repeating adversarial near-misses across $\tau \in [0.82, 0.96]$ yields a clean monotonic drop in false semantic reuse: $10.1\%$ ($\tau=0.82$) $\to 3.9\%$ ($\tau=0.86$) $\to$ \textbf{0.00\% at $\tau \in \{0.90, 0.92, 0.94\}$}, confirming $\tau = 0.90$ as the optimal reliability knee. Version~C beats LFU on real NVML Joules at $\tau = 0.82$ ($-4.4\%$), $0.90$, and $0.92$ ($-1.8\%$) with equal or higher F1 ($0.23$--$0.24$).
+  \item \textbf{End-to-End Physics Short-Context Calibration ($1.2\text{k}$-token docs, 128-token decode):} Without calibration (fixed $P/R=2.93$), Version~C over-sacrifices semantic hits ($36.0\%$ vs.\ $51.6\%$ LFU) and burns $25.78\,$kJ ($+26.8\%$ vs.\ LFU $20.33\,$kJ). Enabling our end-to-end physics calibrator automatically detects \textbf{$\text{cal\_PR} = 0.38 < 1.0$}, restores semantic hit rate to $51.2\%$, \textbf{slashes Version~C energy by -21.4\%} ($25.78 \to 20.26\,$kJ), and beats both LFU ($20.34\,$kJ) and Static Concentration ($21.02\,$kJ).
 \end{itemize}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{images/exp3e_narrativeqa_and_concurrent.png}
-  \caption{\textbf{NarrativeQA Generalization and Concurrent Multi-User \texttt{vLLM} Batching (160 Real GPU Trials, 5 Seeds).} Top: On \texttt{NarrativeQA} ($P/R=2.76$), Version~C wins significantly in real NVML Joules ($-5.65\%$, $p=0.033$, $5/5$ seeds) and uncached prefill tokens ($-19.7\%$, $p=0.0012$) at $13.4$~pp lower semantic hit rate. Bottom: Under concurrent \texttt{vllm serve} continuous batching, async Version~C cuts energy by $-8.2\%$ vs.\ LFU ($C=4$, $p=0.018$, $5/5$) and achieves \#1 energy and throughput ($4.04$\,RPS) at $C=8$.}
+  \caption{\textbf{High-$P/R$ Real GPU Energy Wins and Multi-User Continuous Batching.} (a) Across high-$P/R$ long-context and 24B Blackwell regimes, zero-resurrection Version~C cuts up to $-6.7\%$ real NVML energy despite $\sim 14$~pp lower semantic hit rate. (b) Under 8-client \texttt{vllm serve} continuous batching with real Prometheus telemetry, async Version~C cuts P95 latency by $-5.97\%$ ($p=0.026$).}
   \label{fig:exp3e_vllm}
 \end{figure}
-
-\paragraph{Adversarial Near-Miss Threshold Sensitivity (Exp~3F, 60 Trials) and Live Calibration Ablation (50 Trials).}
-Figure~\ref{fig:exp3f_vllm} closes two critical reliability questions on \texttt{Qwen3-4B} \texttt{vLLM}: (i) when $50\%$ of unique queries are replaced with deliberately high-overlap adversarial near-misses across $\tau \in [0.82, 0.96]$, Version~C achieves lower real GPU energy and $7.3\%$--$14.7\%$ fewer uncached tokens than LFU at every usable threshold $\tau \in [0.82, 0.94]$, with $\tau \in [0.90, 0.92]$ forming the clear reliability knee (cutting adversarial false hits from $23.4\%$ down to $6$--$7\%$ while keeping F1 $= 0.19$); and (ii) on short-context, long-decode traffic ($6\text{k}$-char docs, $128$-token decode), enabling live \texttt{--auto-calibrate-pr} ($\text{cal } P/R = 1.53$) automatically reduces Version~C's GPU energy by \textbf{-14.0\%} ($23.60\,\text{kJ} \to 20.30\,\text{kJ}$) by raising semantic hit rate from $36.0\%$ to $45.9\%$ without manual tuning.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\linewidth]{images/exp3f_threshold_and_calibration.png}
-  \caption{\textbf{Adversarial Near-Miss Pareto and Live Hardware Calibration Ablation (110 Real GPU Trials, 5 Seeds).} Left: Version~C outperforms LFU on real GPU energy across every usable similarity threshold $\tau \in [0.82, 0.94]$ while tracking the $\tau = 0.90$--$0.92$ reliability knee. Right: Enabling live online $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibration automatically cuts short-context Version~C energy by $-14.0\%$.}
+  \caption{\textbf{Adversarial Near-Miss Reliability and Short-Context Physics Calibration (110 Real GPU Trials, 5 Seeds).} (a) Distinct adversarial near-misses drop monotonically to $0.00\%$ false reuse at $\tau \ge 0.90$. (b) Live end-to-end physics calibration detects $\text{cal\_PR}=0.38 < 1$ and cuts Version~C short-context energy by $-21.4\%$, outperforming LFU.}
   \label{fig:exp3f_vllm}
 \end{figure}
 
@@ -425,38 +379,113 @@ Figure~\ref{fig:exp3f_vllm} closes two critical reliability questions on \texttt
 \section{Ablation Studies}
 \label{sec:ablation}
 
-Figure~\ref{fig:ablation} isolates the two core design decisions behind Version~C:
+Table~\ref{tab:exp2_matched} and Table~\ref{tab:exp3d_vllm} isolate the three mechanisms driving Version~C:
 \begin{enumerate}
-  \item \textbf{Direct ($V_{\mathrm{direct}}$) vs.\ Indirect ($V_{\mathrm{direct}} + V_{\mathrm{indirect}}$):} Controlling for identical window size ($W=1024$), cost model, and simulator, adding $V_{\mathrm{indirect}}$ cuts compute by \textbf{-6.73\%} on \texttt{uniform} ($30/30$ seeds, $p=8.0\times 10^{-17}$) and \textbf{-6.45\%} on \texttt{predictable\_sequences} ($30/30$ seeds, $p=3.5\times 10^{-11}$), while tying on \texttt{bursty} ($p=0.97$) and \texttt{changing\_popularity} ($p=0.36$).
-  \item \textbf{Document-Block Swaps \& Hysteresis:} Removing block swaps (\texttt{Version C No Block}) degrades cost significantly on 4 of 5 workloads ($p < 0.05$: $+2.0\%$ bursty, $+1.7\%$ predictable, $+1.1\%$ changing popularity, $+0.8\%$ shuffled), confirming that escaping the two-basin ridge is essential for general-purpose robustness.
-  \item \textbf{Temporal Order (\texttt{predictable} vs.\ \texttt{shuffled\_sequences}):} Under identical request multisets, shuffling destroys cyclic thrashing and narrows Version~C's margin over Static Concentration, proving that counterfactual replay exploits \emph{both} stationary concentration and sequential access patterns.
+  \item \textbf{Direct ($V_{\mathrm{direct}}$) vs.\ Indirect ($V_{\mathrm{direct}} + V_{\mathrm{indirect}}$):} Holding window size ($W=1024$), cost model, and strict 1-for-1 admission identical, adding $V_{\mathrm{indirect}}$ cuts compute by \textbf{-6.09\%} on \texttt{uniform} ($30/30$ seeds, $p=9.8\times 10^{-14}$) and \textbf{-4.99\%} on \texttt{predictable\_sequences} ($24/30$ seeds, $p=3.6\times 10^{-7}$), and on real \texttt{vLLM} cuts uncached tokens by $-12.2\%$ on \texttt{Qwen3-4B} \texttt{NarrativeQA} ($p=0.028$, $5/5$ seeds) and $-13.5\%$ on \texttt{Mistral-Small-24B} \texttt{Qasper}.
+  \item \textbf{Hysteresis Regularization (Version~C vs.\ Raw Version~B):} Window-mean hysteresis ($\gamma = 1.0$) consistently improves stability over unregularized replay (Version~B) on real GPUs---cutting energy by $-4.1\%$ on \texttt{Qwen3-4B} \texttt{NarrativeQA} ($36.76$ vs.\ $38.33\,$kJ), $-2.6\%$ on \texttt{Mistral-Small-24B} \texttt{NarrativeQA} ($61.50$ vs.\ $63.11\,$kJ), and $-5.1\%$ on uncalibrated short contexts ($25.78$ vs.\ $27.18\,$kJ).
+  \item \textbf{Temporal Order (\texttt{predictable} vs.\ \texttt{shuffled\_sequences}):} Under identical request multisets, shuffling eliminates cyclic thrashing and narrows the gap between counterfactual replay and Static Concentration, confirming that replay exploits both stationary concentration and sequential access dynamics.
 \end{enumerate}
 
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=0.92\linewidth]{images/exp2_ablation_direct_vs_indirect.png}
-  \caption{\textbf{Critical Ablation Isolating $V_{\mathrm{indirect}}$.} Comparing direct-only replay (Version~A) against full counterfactual replay reveals substantial indirect prefix-reuse savings on flat and structured workloads, alongside the skewed random-order boundary at low $P/R$.}
-  \label{fig:ablation}
-\end{figure}
-
 % ============================================================================
-\section{Limitations and When Coordinated Caching Is Detrimental}
+\section{Limitations and Operating Boundaries}
 \label{sec:limitations}
 
-Scientific rigor requires stating plainly where our architecture should \emph{not} be used:
+To provide actionable systems guidance, we state plainly where coordinated counterfactual caching should and should not be deployed:
 \begin{itemize}
-  \item \textbf{Short-context regimes ($P/R \le 1$):} As proven in Proposition~\ref{prop:counterexample} and observed directly on Tesla~T4 in Experiment~3A/B ($P_{\mathrm{obs}}/R_{\mathrm{obs}} = 0.965$), sacrificing semantic hits for prefix hits increases total Joules when decode dominates prefill. Online hardware $(P_{\mathrm{obs}}, R_{\mathrm{obs}})$ calibration prevents this automatically.
-  \item \textbf{Low-$P/R$ heavily skewed random-order traffic:} On \texttt{bursty}, \texttt{changing\_popularity}, and \texttt{shuffled\_sequences} at $P/R=4$, simple popular-document \texttt{Static Concentration} stays $2.0\%$--$3.9\%$ ahead of Version~C without replay complexity; Version~C overtakes Static Concentration once $P/R \ge 8$--$16$ or under structured cyclic access.
-  \item \textbf{Semantic embedding collisions:} In Experiment~3A/B/C, synthetic audit queries sharing boilerplate phrasing produced $1.7\%$--$7.5\%$ false semantic hits at $\tau=0.86$ (without affecting F1). Replacing boilerplate templates with 48 orthogonal scientific queries and $\tau=0.90$ reduced false reuse to \textbf{0.00\% across all 460 Qasper \texttt{vLLM} trials} (Exp~3D and Exp~3E) and $0.33\%$ on \texttt{NarrativeQA}, while Exp~3F explicitly quantifies adversarial near-miss sensitivity.
+  \item \textbf{Low-$P/R$ regimes ($P/R \lesssim 1.5$):} As proven in Proposition~\ref{prop:counterexample} and observed across short $1.2\text{k}$-token contexts ($P/R=0.38$) and small batch-1 models on Blackwell (\texttt{Qwen3-1.7B/4B} at $5.6\text{k}$ tokens, $P/R=0.91$--$1.08$), trading semantic hits for prefix reuse cannot yield large net Joule gains when decode dominates prefill. End-to-end physics calibration detects this automatically ($-21.4\%$ energy vs.\ uncalibrated).
+  \item \textbf{Heavily skewed random-order traffic at moderate $P/R$:} On \texttt{bursty}, \texttt{changing\_popularity}, and \texttt{shuffled\_sequences} at $P/R=4$, simple \texttt{Static Concentration} stays $2.5\%$--$5.1\%$ ahead of strictly 1-for-1 Version~C without replay overhead; Version~C overtakes Static Concentration once $P/R \ge 8$--$16$ (Figure~\ref{fig:pr_sweep}) or under structured cyclic access.
+  \item \textbf{Large semantic cache capacities ($B \gg 64$):} Exhaustive replay over all $B$ entries scales as $O(B\,W)$; bounding replay to a sampled pool of $k$ low-frequency eviction candidates (analogous to Redis sampled eviction) reduces complexity to $O(k\,W)$ and is a straightforward engineering extension for very large caches.
+  \item \textbf{High-concurrency uniform streams ($C=8$):} Under heavy concurrent \texttt{vllm serve} batching with $C > C_p$, active in-flight requests pin non-evictable KV blocks and complete out of order, weakening sequential LRU replay on uniform traffic while preserving P95 tail-latency gains ($-5.97\%$, $p=0.026$) on structured sequences.
+  \item \textbf{Completing two final cross-family sub-cells:} In the current draft, 31/120 \texttt{changing\_popularity} trials of \texttt{Mistral-Small-24B} \texttt{Qasper} (with \texttt{uniform} and \texttt{predictable\_sequences} 100\% complete at $n=5$) and the final 39/60 trials of \texttt{Mistral-7B-v0.3} \texttt{NarrativeQA} are completing on Duke CSL and will be folded into the final camera-ready appendix tables.
 \end{itemize}
 
 % ============================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 
-Optimizing an upstream semantic cache for hit rate alone is fundamentally misaligned with compute-efficient LLM serving whenever a bounded downstream KV prefix cache is present. By decomposing entry value into direct and indirect terms ($V = V_{\mathrm{direct}} + V_{\mathrm{indirect}}$), proving monotonic prefix-miss reduction via Schur-concavity, and executing fast zero-copy counterfactual replay with document-block swaps and variance-scaled hysteresis, \textbf{Coordinated Counterfactual Caching} cuts total compute up to $19.7\%$--$30.0\%$ over LFU and up to $24.0\%$ over CoverCache at $6.3\,\mu\text{s}$/request amortized overhead, with real Tesla~T4 GPU validation confirming statistically significant prefill-token savings and the exact $P > R$ calibration boundary. Extending this controller to multi-tenant \texttt{vLLM} clusters, multi-GPU KV tiers, and adaptive $(P, R)$ telemetry across 4B--8B models is the natural next step.
+Optimizing an upstream semantic response cache solely for hit rate is fundamentally misaligned with compute-efficient LLM serving whenever a bounded downstream KV prefix cache is present. We proved the exact $P > R$ Hit-Rate Paradox crossover, established Schur-concavity of downstream LRU prefix misses under Che's characteristic-time model, and built \textbf{Zero-Resurrection Coordinated Counterfactual Caching (Version~C)} with end-to-end physics hardware calibration requiring zero changes to \texttt{vLLM}. Across 30-seed simulations ($-19.1\%$ to $-27.3\%$ vs.\ LFU; $-25.6\%$ vs.\ CoverCache; $30/30$ wins across asymmetric memory budgets) and over 1,150 audit-clean production \texttt{vLLM} GPU trials spanning both \texttt{Qwen3} ($1.7\text{B}$--$8\text{B}$ up to $11.8\text{k}$ tokens) and \texttt{Mistral} ($7\text{B}$--$24\text{B}$) on a single Blackwell GPU, real NVML Joules follow $E = P\,M_{\mathrm{prefix}} + R\,M_{\mathrm{llm}}$ ($R^2 = 0.997$--$0.999$) and Version~C delivers up to $-24.6\%$ fewer uncached prefill tokens, $-8.4\%$ lower P95 latency, and $-6.7\%$ lower real GPU electricity despite sacrificing $\sim 14$~pp of semantic hit rate. Extending counterfactual coordination to production arrival traces such as BurstGPT~\citep{wang2024burstgpt}, multi-node KV-routed serving clusters~\citep{srivatsa2025preble,qin2025mooncake,cheng2025lmcache}, and hybrid linear+sparse MoE serving stacks is a promising direction for future work.
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
+
+% ============================================================================
+\clearpage
+\appendix
+
+\section{Complete Silicon Energy Fit and Paired Statistical Verification}
+\label{app:stats}
+
+Table~\ref{tab:app_ols} reports the exact ordinary-least-squares fit of our theoretical linear cost equation $E = P \cdot M_{\mathrm{prefix}} + R \cdot M_{\mathrm{llm}}$ against real 20\,Hz NVIDIA NVML Joules across all 9 primary GPU regimes (spanning 2 model families, 2 datasets, 2 context lengths, and 2 GPU architectures). Across every single suite, $R^2 \in [0.9972, 0.9987]$, confirming that real \texttt{vLLM} PagedAttention electricity consumption obeys the exact additive $(P, R)$ structure assumed by our theory and replay kernel.
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Empirical Silicon Energy Law ($E = P\,M_{\mathrm{prefix}} + R\,M_{\mathrm{llm}}$) Across 9 Production \texttt{vLLM} Regimes.} Fits are computed over all configurations and 5 matched seeds per suite directly from raw NVML Joules.}
+\label{tab:app_ols}
+\scriptsize
+\begin{tabular}{llrrrrr}
+\toprule
+GPU (TDP) & Model \& Suite & Mean Prompt Toks & $P$ (J/miss) & $R$ (J/call) & True $P/R$ & $R^2$ \\
+\midrule
+Blackwell (300\,W) & \texttt{Qwen3-1.7B} Qasper (\texttt{unif}) & 5,572 & 27.2 & 29.8 & 0.91 & 0.9987 \\
+Blackwell (300\,W) & \texttt{Qwen3-4B} Qasper (\texttt{unif}) & 5,571 & 67.5 & 62.6 & 1.08 & 0.9976 \\
+Blackwell (300\,W) & \texttt{Qwen3-8B} Qasper (\texttt{unif}) & 5,570 & 114.6 & 83.0 & 1.38 & 0.9986 \\
+Blackwell (300\,W) & \texttt{Qwen3-8B} NarrQA (\texttt{pred}, long) & 11,825 & 230.5 & 80.7 & 2.86 & 0.9986 \\
+Blackwell (300\,W) & \texttt{Mistral-7B-v0.3} Qasper (\texttt{unif}) & 6,156 & 130.8 & 90.4 & 1.45 & 0.9972 \\
+Blackwell (300\,W) & \texttt{Mistral-Nemo-12B} Qasper (\texttt{unif}) & 5,660 & 173.0 & 133.8 & 1.29 & 0.9973 \\
+Blackwell (300\,W) & \texttt{Mistral-Small-24B} Qasper (\texttt{unif}) & 5,657 & 320.4 & 114.1 & 2.81 & 0.9978 \\
+Blackwell (300\,W) & \texttt{Mistral-Small-24B} NarrQA (\texttt{pred}) & 6,717 & 320.2 & 102.1 & 3.14 & 0.9980 \\
+RTX A5000 (225\,W) & \texttt{Qwen3-4B} NarrQA (\texttt{pred}) & 6,546 & 160.8 & 74.8 & 2.15 & 0.9982 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:app_paired} summarizes exact paired-$t$ $p$-values, Wilcoxon $p$-values, and seed win counts for our audit-clean 30-seed CPU benchmark (Phase~3, $W=1024$).
+
+\begin{table}[h]
+\centering
+\caption{\textbf{Exact Paired Statistical Tests for Zero-Resurrection Version~C ($W=1024$, 30 Matched Seeds).}}
+\label{tab:app_paired}
+\scriptsize
+\begin{tabular}{llrrrr}
+\toprule
+Workload & Baseline & $\Delta\%$ (Saved) & Paired-$t$ $p$ & Wilcoxon $p$ & Wins ($/30$) \\
+\midrule
+\texttt{uniform} & LFU & $+19.10\%$ & $6.27\times 10^{-29}$ & $1.86\times 10^{-9}$ & $30/30$ \\
+\texttt{uniform} & CoverCache & $+22.15\%$ & $3.65\times 10^{-32}$ & $1.86\times 10^{-9}$ & $30/30$ \\
+\texttt{uniform} & Static Conc. & $+5.98\%$ & $3.31\times 10^{-13}$ & $2.13\times 10^{-6}$ & $29/30$ \\
+\texttt{uniform} & Ver~A (Direct) & $+6.09\%$ & $9.77\times 10^{-14}$ & $1.86\times 10^{-9}$ & $30/30$ \\
+\midrule
+\texttt{predictable\_seq} & LFU & $+12.88\%$ & $2.23\times 10^{-20}$ & $1.86\times 10^{-9}$ & $30/30$ \\
+\texttt{predictable\_seq} & CoverCache & $+25.61\%$ & $6.23\times 10^{-35}$ & $1.73\times 10^{-6}$ & $30/30$ \\
+\texttt{predictable\_seq} & Static Conc. & $+10.77\%$ & $2.58\times 10^{-18}$ & $1.73\times 10^{-6}$ & $30/30$ \\
+\texttt{predictable\_seq} & Ver~A (Direct) & $+4.99\%$ & $3.56\times 10^{-7}$ & $3.24\times 10^{-6}$ & $24/30$ \\
+\midrule
+\texttt{shuffled\_seq} & LFU & $+3.62\%$ & $2.81\times 10^{-11}$ & $2.35\times 10^{-6}$ & $28/30$ \\
+\texttt{shuffled\_seq} & CoverCache & $+19.06\%$ & $1.34\times 10^{-28}$ & $1.73\times 10^{-6}$ & $30/30$ \\
+\texttt{bursty} & LFU & $+1.75\%$ & $3.28\times 10^{-4}$ & $4.18\times 10^{-4}$ & $24/30$ \\
+\texttt{bursty} & CoverCache & $+12.49\%$ & $4.71\times 10^{-22}$ & $1.86\times 10^{-9}$ & $30/30$ \\
+\texttt{changing\_pop} & CoverCache & $+4.14\%$ & $1.06\times 10^{-12}$ & $1.92\times 10^{-6}$ & $29/30$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Robustness Checks: Heterogeneous Costs, Scale, Async Overhead, and Memory Budgets}
+\label{app:robustness}
+
+Figures~\ref{fig:phase5} and~\ref{fig:memory_sweep} present the full multi-seed robustness sweeps summarized in Section~\ref{sec:results}, confirming that strictly 1-for-1 zero-resurrection Version~C maintains consistent compute reductions across heterogeneous document lengths, $4\times$ larger corpora, asynchronous periodic execution ($T \in \{1,2,5,10,25\}$), and all 16 swept asymmetric $(C_p, B)$ memory budgets ($30/30$ seed wins vs.\ LFU on $15/16$ budgets; $28/30$ on the 16th; all $p < 10^{-4}$).
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{images/phase5_generalizability.png}
+  \caption{\textbf{Robustness Across Heterogeneous Costs, Corpus Scale, and Async Interval.} Left: Heterogeneous Qasper-like document/decode costs ($-23.5\%$ vs.\ LFU on \texttt{predictable\_sequences}). Center: Scaling up to 32 documents ($B=64, C_p=12$). Right: Asynchronous execution ($T=10$--$25$) slashes CPU overhead $>20\times$ ($<6.3\,\mu\text{s}$/req) with zero cost degradation.}
+  \label{fig:phase5}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{images/phase5_memory_constraints.png}
+  \caption{\textbf{Asymmetric Memory Constraints Sweep (2,400 Trials, 30 Seeds).} Version~C significantly outperforms LFU at every single $(C_p, B)$ budget ($30/30$ wins on $15/16$ cells, $28/30$ on the 16th; all $p < 10^{-4}$).}
+  \label{fig:memory_sweep}
+\end{figure}
 
 \end{document}

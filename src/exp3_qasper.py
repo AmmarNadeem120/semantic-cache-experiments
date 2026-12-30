@@ -448,6 +448,19 @@ def build_qasper_request_stream(
             shift = (t // max(1, n_requests // 4)) * (n_docs // 2)
             doc_rank = int(rng.choice(n_docs, p=probs))
             batch_docs = [(doc_rank + shift) % n_docs]
+        elif workload_mode == "shifting_zipf_bursty":
+            # Production-inspired non-stationary Zipfian stream with interleaved active-set bursts:
+            # Hot working set rotates across 4 epochs, with concurrent user sessions interleaving
+            # slightly more hot documents than fit in prefix_cap (driving realistic KV pressure).
+            ranks = np.arange(1, n_docs + 1, dtype=np.float64)
+            probs = 1.0 / np.power(ranks, 0.90)
+            probs /= probs.sum()
+            epoch = t // max(1, n_requests // 4)
+            shift = (epoch * max(1, n_docs // 3)) % n_docs
+            # Interleaved micro-burst of 3 concurrent sessions drawn from the shifted Zipf distribution
+            k_burst = min(3, n_docs)
+            chosen = rng.choice(n_docs, size=k_burst, replace=False, p=probs)
+            batch_docs = [int((int(d) + shift) % n_docs) for d in chosen]
         else:
             batch_docs = [int(rng.integers(0, n_docs))]
 
@@ -1122,6 +1135,7 @@ EXP3_CONFIGS: list[tuple[str, str, bool, bool]] = [
     ("G_direct_only", "counterfactual_direct", True, True),
     ("H_raw_counterfactual", "counterfactual_full", True, True),
     ("I_coordinated_counterfactual", "counterfactual_coordinated", True, True),
+    ("J_doc_lfu", "doc_lfu", True, True),
 ]
 
 
@@ -1141,6 +1155,8 @@ def run_exp3_config(
     p_scale_per_1k: float = 2.0,
     device_index: int = 0,
     auto_calibrate_pr: bool = False,
+    sample_k: int | None = None,
+    eval_interval: int = 1,
 ) -> dict[str, Any]:
     backend.reset_prefix_cache()
     vector_store.reset_entries()
@@ -1157,6 +1173,8 @@ def run_exp3_config(
             margin_p_mult=1.0,
             enable_block_swaps=False,
             require_recent_nonharm=False,
+            eval_interval=eval_interval,
+            sample_k=sample_k,
         )
     else:
         policy = POLICY_REGISTRY[policy_tag](
@@ -1190,7 +1208,9 @@ def run_exp3_config(
     #   cold prefix miss total latency == P_obs + R_obs  =>  P_obs = max(1e-4, cold_lat - ema_R)
     ema_cold_sec_per_1k: float | None = None
     ema_base_r_sec: float | None = None
-    ema_alpha = 0.20
+    ema_min_alpha = 0.05
+    n_warm_obs = 0
+    n_cold_obs = 0
     mean_prefix_toks_est = float(np.mean([q.prefix_tokens_est for q in stream])) if stream else 1024.0
     used_p_over_r: list[float] = []
 
@@ -1246,23 +1266,29 @@ def run_exp3_config(
             if auto_calibrate_pr and inf.latency_sec > 0:
                 if p_hit:
                     obs_r = max(1e-4, inf.latency_sec)
+                    n_warm_obs += 1
+                    alpha_r = max(ema_min_alpha, 1.0 / n_warm_obs)
                     if ema_base_r_sec is None:
                         ema_base_r_sec = obs_r
                     else:
-                        ema_base_r_sec = (1.0 - ema_alpha) * ema_base_r_sec + ema_alpha * obs_r
+                        ema_base_r_sec = (1.0 - alpha_r) * ema_base_r_sec + alpha_r * obs_r
                 else:
                     if ema_base_r_sec is not None:
                         obs_p_sec = max(1e-4, inf.latency_sec - ema_base_r_sec)
                         obs_p_per_1k = obs_p_sec / max(0.25, actual_prompt_toks / 1024.0)
+                        n_cold_obs += 1
+                        alpha_p = max(ema_min_alpha, 1.0 / n_cold_obs)
                         if ema_cold_sec_per_1k is None:
                             ema_cold_sec_per_1k = obs_p_per_1k
                         else:
-                            ema_cold_sec_per_1k = (1.0 - ema_alpha) * ema_cold_sec_per_1k + ema_alpha * obs_p_per_1k
+                            ema_cold_sec_per_1k = (1.0 - alpha_p) * ema_cold_sec_per_1k + alpha_p * obs_p_per_1k
                     elif inf.prefill_sec > 0 and inf.decode_sec > 0:
                         # Only used if backend exposes exact measured split (hf_kv/mock) before first warm hit
                         obs_r = max(1e-4, inf.decode_sec)
+                        n_warm_obs = max(1, n_warm_obs)
                         ema_base_r_sec = obs_r
                         obs_p_per_1k = max(1e-4, inf.prefill_sec) / max(0.25, actual_prompt_toks / 1024.0)
+                        n_cold_obs = max(1, n_cold_obs)
                         ema_cold_sec_per_1k = obs_p_per_1k
 
             if enable_prefix:
@@ -1356,7 +1382,7 @@ def main() -> None:
     parser.add_argument("--vllm-auto-kv-blocks", action="store_true", help="Auto-size vLLM KV blocks to hold ~(prefix_cap + 0.35) papers so large GPUs (L40S/A100/H100) exhibit realistic KV capacity pressure")
     parser.add_argument("--vllm-mistral-format", action="store_true", help="Pass tokenizer_mode/config_format/load_format=mistral (for Mistral 5 NemoChonk)")
     parser.add_argument("--model", default="Qwen/Qwen3-1.7B")
-    parser.add_argument("--workload", choices=["uniform", "changing_popularity", "predictable_sequences"], default="predictable_sequences")
+    parser.add_argument("--workload", choices=["uniform", "changing_popularity", "predictable_sequences", "shifting_zipf_bursty"], default="predictable_sequences")
     parser.add_argument("--n-requests", type=int, default=260)
     parser.add_argument("--warmup", type=int, default=60)
     parser.add_argument("--n-docs", type=int, default=8)
@@ -1367,6 +1393,8 @@ def main() -> None:
     parser.add_argument("--max-paper-chars", type=int, default=10000)
     parser.add_argument("--device-index", type=int, default=0)
     parser.add_argument("--auto-calibrate-pr", action="store_true")
+    parser.add_argument("--sample-k", type=int, default=None, help="Optional sampled candidate pool size k for O(kW) eviction")
+    parser.add_argument("--eval-interval", type=int, default=1, help="Periodic replay interval T for Version C")
     parser.add_argument("--prefer-longest", action="store_true")
     parser.add_argument("--configs", nargs="+", default=None, help="Optional subset of config_id prefixes, e.g. B E F G H I")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
@@ -1462,6 +1490,8 @@ def main() -> None:
                 seed=seed,
                 device_index=args.device_index,
                 auto_calibrate_pr=args.auto_calibrate_pr,
+                sample_k=args.sample_k,
+                eval_interval=args.eval_interval,
             )
             row["seed"] = seed
             row["backend"] = args.backend

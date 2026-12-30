@@ -29,6 +29,7 @@ from .exp3_qasper import (
     VectorSemanticStore,
     build_qasper_request_stream,
     compute_exact_vllm_kv_blocks,
+    extract_narrativeqa_documents,
     extract_qasper_papers,
     make_synthetic_qasper_papers,
     token_f1,
@@ -41,7 +42,9 @@ CONCURRENT_CONFIGS = [
     ("B_prefix_only", "prefix_only", False, True),
     ("E_semantic_lfu", "lfu", True, True),
     ("F_static_concentration", "static_concentration", True, True),
+    ("J_doc_lfu", "doc_lfu", True, True),
     ("G_direct_only", "counterfactual_direct", True, True),
+    ("I_coordinated_sync", "counterfactual_coordinated", True, True),
     ("I_coordinated_async", "counterfactual_coordinated", True, True),
 ]
 
@@ -161,6 +164,7 @@ async def run_concurrent_trial(
     vector_store.reset_entries()
     sem_cap = semantic_cap if enable_semantic else 0
     pref_cap = prefix_cap if enable_prefix else 0
+    eff_eval_interval = 1 if config_id == "I_coordinated_sync" else eval_interval
     if policy_tag == "counterfactual_coordinated":
         policy: BaseSemanticPolicy = CoordinatedCounterfactualPolicy(
             semantic_cap=sem_cap,
@@ -170,7 +174,7 @@ async def run_concurrent_trial(
             margin_p_mult=1.0,
             enable_block_swaps=False,
             require_recent_nonharm=False,
-            eval_interval=eval_interval,
+            eval_interval=eff_eval_interval,
         )
     else:
         policy = POLICY_REGISTRY[policy_tag](semantic_cap=sem_cap, prefix_cap=pref_cap, window_size=window_size, seed=seed)
@@ -408,7 +412,7 @@ async def run_concurrent_trial(
         "config_id": config_id,
         "policy": policy_tag,
         "concurrency": concurrency,
-        "eval_interval": eval_interval if policy_tag == "counterfactual_coordinated" else 1,
+        "eval_interval": eff_eval_interval if policy_tag == "counterfactual_coordinated" else 1,
         "eval_requests": eval_n,
         "eval_wall_sec": eval_wall,
         "throughput_rps": eval_n / eval_wall,
@@ -448,6 +452,7 @@ def wait_for_vllm_health(base_url: str, proc: subprocess.Popen | None = None, ti
 def main() -> None:
     parser = argparse.ArgumentParser(description="Experiment 3E: Concurrent multi-user vLLM continuous-batching test.")
     parser.add_argument("--backend", choices=["mock", "vllm_server"], default="mock")
+    parser.add_argument("--dataset", choices=["qasper", "narrativeqa"], default="qasper")
     parser.add_argument("--model", default="Qwen/Qwen3-4B")
     parser.add_argument("--workload", choices=["uniform", "predictable_sequences"], default="uniform")
     parser.add_argument("--concurrencies", type=int, nargs="+", default=[4, 8])
@@ -456,6 +461,10 @@ def main() -> None:
     parser.add_argument("--n-docs", type=int, default=8)
     parser.add_argument("--semantic-cap", type=int, default=16)
     parser.add_argument("--prefix-cap", type=int, default=4)
+    parser.add_argument("--window-size", type=int, default=256)
+    parser.add_argument("--eval-interval", type=int, default=5)
+    parser.add_argument("--vllm-max-model-len", type=int, default=8192)
+    parser.add_argument("--configs", nargs="+", default=None, help="Optional subset of config_ids")
     parser.add_argument("--max-paper-chars", type=int, default=26000)
     parser.add_argument("--max-new-tokens", type=int, default=48)
     parser.add_argument("--sim-threshold", type=float, default=0.90)
@@ -476,7 +485,10 @@ def main() -> None:
         srv_proc = None
         base_url = ""
     else:
-        papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=True)
+        if args.dataset == "narrativeqa":
+            papers = extract_narrativeqa_documents(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=True)
+        else:
+            papers = extract_qasper_papers(max_docs=args.n_docs, min_questions_per_doc=4, max_paper_chars=args.max_paper_chars, prefer_longest=True)
         vstore = VectorSemanticStore(similarity_threshold=args.sim_threshold, use_mock=False)
         kv_blocks, doc_tok_lens = compute_exact_vllm_kv_blocks(
             model_name=args.model,
@@ -493,7 +505,7 @@ def main() -> None:
             "--port", str(args.port),
             "--enable-prefix-caching",
             "--block-size", "16",
-            "--max-model-len", "8192",
+            "--max-model-len", str(args.vllm_max_model_len),
             "--gpu-memory-utilization", "0.88",
             "--num-gpu-blocks-override", str(kv_blocks),
             "--trust-remote-code",
@@ -526,7 +538,11 @@ def main() -> None:
         for conc in args.concurrencies:
             for seed in args.seeds:
                 stream = build_qasper_request_stream(papers, n_requests=args.n_requests, workload_mode=args.workload, seed=seed)
-                for cfg_id, p_tag, en_sem, en_pref in CONCURRENT_CONFIGS:
+                active_cfgs = CONCURRENT_CONFIGS
+                if args.configs:
+                    wanted = set(args.configs)
+                    active_cfgs = [c for c in CONCURRENT_CONFIGS if c[0] in wanted or c[0].split("_")[0] in wanted]
+                for cfg_id, p_tag, en_sem, en_pref in active_cfgs:
                     if (int(conc), int(seed), cfg_id) in completed:
                         print(f"[Exp3E C={conc} wl={args.workload} seed={seed}] Skipping completed {cfg_id}", flush=True)
                         continue
@@ -546,9 +562,11 @@ def main() -> None:
                             run_epoch=epoch,
                             semantic_cap=args.semantic_cap,
                             prefix_cap=args.prefix_cap,
+                            window_size=args.window_size,
                             warmup=args.warmup,
                             max_new_tokens=args.max_new_tokens,
                             seed=seed,
+                            eval_interval=args.eval_interval,
                             calibrated_cold_per_1k=cal_cold_1k,
                             calibrated_warm_r=cal_warm_r,
                         )

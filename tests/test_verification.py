@@ -580,3 +580,134 @@ def test_nemochonk_prompt_and_think_strip() -> None:
     out = be.generate(q, enable_prefix_cache=True)
     assert out.answer_text == "Final answer"
     assert out.prefix_hit is True
+
+def test_sampled_ring_jit_matches_full_jit_bit_for_bit() -> None:
+    """Verify O(W log B + kW) evaluate_sampled_ring_jit exactly matches evaluate_full_ring_jit."""
+    from src.models import evaluate_full_ring_jit, evaluate_sampled_ring_jit
+
+    rng = np.random.default_rng(123)
+    buf_len = 128
+    size = 128
+    start_idx = 47  # force ring wraparound
+    r_docs = rng.integers(0, 16, size=buf_len, dtype=np.int32)
+    r_keys = rng.integers(0, 64, size=buf_len, dtype=np.int32)
+    r_ps = rng.uniform(1.0, 8.0, size=buf_len).astype(np.float64)
+    r_rs = rng.uniform(0.5, 2.0, size=buf_len).astype(np.float64)
+
+    cache_keys = np.sort(rng.choice(64, size=32, replace=False).astype(np.int32))
+    cand_key = 99
+    evict_slots = np.asarray([0, 3, 7, 15, 22, 31], dtype=np.int32)
+
+    base_full, _, _, full_costs = evaluate_full_ring_jit(
+        r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_keys, cand_key, 4
+    )
+    base_samp, samp_costs = evaluate_sampled_ring_jit(
+        r_docs, r_keys, r_ps, r_rs, start_idx, size, cache_keys, evict_slots, cand_key, 4
+    )
+
+    assert abs(base_full - base_samp) < 1e-9
+    for pos, slot in enumerate(evict_slots):
+        assert abs(full_costs[slot] - samp_costs[pos]) < 1e-9
+
+
+def test_sampled_version_c_and_doc_lfu_capacity_and_determinism() -> None:
+    """Verify DocumentLFUPolicy and sampled Version C enforce strict capacity and determinism."""
+    from src.exp4_production_trace import build_production_rag_trace
+    from src.policies import CoordinatedCounterfactualPolicy, DocumentLFUPolicy, run_online_simulation
+
+    reqs, _ = build_production_rag_trace(n_requests=800, n_docs=24, seed=7)
+    pol_doc = DocumentLFUPolicy(semantic_cap=32, prefix_cap=6, window_size=128, seed=7)
+    res_doc = run_online_simulation(reqs, pol_doc, prefix_cap=6, warmup=100)
+    assert len(pol_doc.cache) <= 32 and res_doc.total_cost > 0
+
+    pol_c1 = CoordinatedCounterfactualPolicy(
+        semantic_cap=32, prefix_cap=6, window_size=128, seed=7, sample_k=8, eval_interval=1
+    )
+    pol_c2 = CoordinatedCounterfactualPolicy(
+        semantic_cap=32, prefix_cap=6, window_size=128, seed=7, sample_k=8, eval_interval=1
+    )
+    res_c1 = run_online_simulation(reqs, pol_c1, prefix_cap=6, warmup=100)
+    res_c2 = run_online_simulation(reqs, pol_c2, prefix_cap=6, warmup=100)
+    assert len(pol_c1.cache) <= 32
+    assert abs(res_c1.total_cost - res_c2.total_cost) < 1e-9
+
+
+def test_damped_calibrator_resists_short_answer_overshoot() -> None:
+    """Verify damped running-mean physics calibrator stays near true P/R=3.0 despite short-answer streaks."""
+    from src.exp3_qasper import (
+        InferenceBackend,
+        InferenceOutput,
+        QasperQuery,
+        VectorSemanticStore,
+        build_qasper_request_stream,
+        make_synthetic_qasper_papers,
+        run_exp3_config,
+    )
+    from src.models import PrefixCacheLRU
+
+    class VariableDecodeBackend(InferenceBackend):
+        def __init__(self, prefix_cap: int = 4) -> None:
+            self.lru = PrefixCacheLRU(prefix_cap)
+            self.calls = 0
+
+        def reset_prefix_cache(self) -> None:
+            self.lru.reset()
+            self.calls = 0
+
+        def generate(self, query: QasperQuery, enable_prefix_cache: bool = True) -> InferenceOutput:
+            self.calls += 1
+            p_hit = self.lru.access(query.document_id) if enable_prefix_cache else False
+            # True mean R = 0.25s, true P = 0.75s (true P/R = 3.0), but inject brief 0.10s short-answer streaks
+            r_lat = 0.10 if (self.calls % 17) in (0, 1, 2) else 0.28
+            p_lat = 0.0 if p_hit else 0.75
+            return InferenceOutput(
+                answer_text=f"ans_{query.document_id}_{query.question_id}",
+                latency_sec=p_lat + r_lat,
+                prefill_sec=0.0,
+                decode_sec=0.0,
+                uncached_input_tokens=64 if p_hit else query.prefix_tokens_est,
+                cached_input_tokens=(query.prefix_tokens_est - 64) if p_hit else 0,
+                output_tokens=16,
+                prefix_hit=p_hit,
+            )
+
+    papers = make_synthetic_qasper_papers(n_docs=8)
+    stream = build_qasper_request_stream(papers, n_requests=220, workload_mode="predictable_sequences", seed=42)
+    be = VariableDecodeBackend(prefix_cap=4)
+    vs = VectorSemanticStore(similarity_threshold=0.82, use_mock=True)
+    row = run_exp3_config(
+        "I_coordinated_counterfactual", "counterfactual_coordinated", True, True,
+        stream, be, vs, semantic_cap=16, prefix_cap=4, window_size=128, warmup=60,
+        seed=42, auto_calibrate_pr=True,
+    )
+    # Must stay tightly near true P/R ~3.0 (never spiking to 6+ like alpha=0.20 EMA did)
+    assert 2.2 <= row["calibrated_p_over_r"] <= 3.9, f"Unexpected cal_PR={row['calibrated_p_over_r']}"
+
+
+def test_exp4_production_trace_end_to_end() -> None:
+    """Smoke-test Experiment 4 BurstGPT CSV loader and large-scale non-stationary suite."""
+    import shutil
+    from pathlib import Path
+    from src.exp4_production_trace import run_production_trace_suite
+
+    tmp_dir = Path("results") / "_pytest_exp4_tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        csv_path = tmp_dir / "mini_burstgpt.csv"
+        lines = ["Timestamp,Model,Request tokens,Response tokens,Total tokens,Log Type"]
+        for i in range(400):
+            rt = 2000 + (i * 37) % 10000
+            ot = 20 + (i * 13) % 80
+            lines.append(f"{i},GPT-4,{rt},{ot},{rt + ot},Conversation")
+        csv_path.write_text("\n".join(lines), encoding="utf-8")
+
+        df_trials, df_stats = run_production_trace_suite(
+            n_requests=600, warmup=150, n_docs=24, semantic_cap=32, prefix_cap=6,
+            window_size=128, sample_k=8, seeds=[42, 43], trace_csv=csv_path, out_dir=tmp_dir / "out",
+        )
+        assert len(df_trials) == 14  # 7 policies x 2 seeds
+        assert (df_trials["trace_source"] == "burstgpt_csv:mini_burstgpt.csv").all()
+        assert len(df_stats) == 6
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
