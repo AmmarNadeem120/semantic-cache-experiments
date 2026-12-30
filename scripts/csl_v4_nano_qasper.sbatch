@@ -27,7 +27,7 @@ for WL in uniform predictable_sequences changing_popularity; do
     --n-requests 600 --warmup 150 --n-docs 8 --semantic-cap 16 --prefix-cap 4 \
     --window-size 256 --max-new-tokens 48 --max-paper-chars 26000 \
     --prefer-longest --sim-threshold 0.90 --auto-calibrate-pr \
-    --vllm-auto-kv-blocks --vllm-mistral-format --vllm-max-model-len 8192 --vllm-gpu-mem 0.90 \
+    --vllm-auto-kv-blocks --vllm-mistral-format --vllm-max-model-len 12288 --vllm-gpu-mem 0.90 \
     --configs A B D E F G H I --seeds 42 43 44 45 46 --resume \
     --output-dir results/exp3_vllm_csl_v4/mistral5_nano_qasper
 done
