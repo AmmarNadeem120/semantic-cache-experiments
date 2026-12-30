@@ -1,0 +1,32 @@
+Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights:  93%|█████████▎| 96/103 [00:00<00:00, 952.22it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 1007.71it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 571, in <module>
+    main()
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 526, in main
+    row = asyncio.run(
+          ^^^^^^^^^^^^
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 359, in run_concurrent_trial
+    await run_phase([(i, stream[i]) for i in range(warmup)], in_eval=False)
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 356, in run_phase
+    await asyncio.gather(*workers)
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 352, in worker
+    await process_one(idx, item, in_eval)
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 323, in process_one
+    _flush_ordered_commits()
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 206, in _flush_ordered_commits
+    policy.on_hit(req_obj)
+  File "/home/users/san53/semantic-cache-experiments/src/policies.py", line 123, in on_hit
+    self.cache.move_to_end(req.key_id)
+KeyError: 7

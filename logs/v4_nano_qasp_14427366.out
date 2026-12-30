@@ -1,0 +1,12 @@
+=== Flagship MoE Mistral 5 Nano (Qasper): mistralai/NemoChonk-Nano-95B-A7B-Preview ===
+name, memory.total [MiB], power.limit [W]
+NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition, 97887 MiB, 300.00 W
+[Qasper] Loaded 8 papers from official AllenAI S3 v0.3 dev split.
+[qasper] Document char lengths: [26000, 26000, 26000, 26000, 26000, 26000, 26000, 26000]
+[vLLM] Exact KV cache budget: 1415 blocks @ block_size=16 (22640 total KV tokens for prefix_cap=4; doc_tokens=[5156, 5713, 5181, 5613, 6007, 5284, 5453, 5112])
+(MainProcess pid=3756965) INFO 12-29 15:07:28 [startup.py:96] non-default args: {'tokenizer_mode': 'mistral', 'trust_remote_code': True, 'load_format': 'mistral', 'config_format': 'mistral', 'max_model_len': 8192, 'block_size': 16, 'enable_prefix_caching': True, 'gpu_memory_utilization': 0.9, 'disable_log_stats': True, 'renderer_num_workers': 1, 'num_gpu_blocks_override': 1415, 'model': 'mistralai/NemoChonk-Nano-95B-A7B-Preview'}
+(MainProcess pid=3756965) INFO 12-29 15:07:30 [model.py:800] Resolved architecture: MistralLarge5ForConditionalGeneration
+(MainProcess pid=3756965) INFO 12-29 15:07:30 [model.py:2476] Using max model len 8192
+(MainProcess pid=3756965) WARNING 12-29 15:07:30 [model.py:1213] Model does not support mm_device_do_normalize, forcing mm_device_do_normalize = False.
+(MainProcess pid=3756965) INFO 12-29 15:07:33 [registry.py:213] Registered new attention backend: MISTRAL_SPARSE_MQA -> 
+(MainProcess pid=3756965) INFO 12-29 15:07:36 [scheduler.py:422] Chunked prefill is enabled with max_num_batched_tokens=16384.

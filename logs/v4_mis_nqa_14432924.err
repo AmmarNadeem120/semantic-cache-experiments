@@ -1,0 +1,72 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 13518.16it/s]
+Multiple valid tokenizer files found. Using tokenizer.model.v3.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [02:10<00:00, 130.22s/it]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [02:10<00:00, 130.22s/it]
+
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:03, 16.20it/s]Capturing CUDA graphs (PIECEWISE):   8%|▊         | 4/51 [00:00<00:02, 17.98it/s]Capturing CUDA graphs (PIECEWISE):  14%|█▎        | 7/51 [00:00<00:02, 19.23it/s]Capturing CUDA graphs (PIECEWISE):  20%|█▉        | 10/51 [00:00<00:02, 20.20it/s]Capturing CUDA graphs (PIECEWISE):  25%|██▌       | 13/51 [00:00<00:01, 21.15it/s]Capturing CUDA graphs (PIECEWISE):  31%|███▏      | 16/51 [00:00<00:01, 21.96it/s]Capturing CUDA graphs (PIECEWISE):  37%|███▋      | 19/51 [00:00<00:01, 23.16it/s]Capturing CUDA graphs (PIECEWISE):  43%|████▎     | 22/51 [00:01<00:01, 24.01it/s]Capturing CUDA graphs (PIECEWISE):  49%|████▉     | 25/51 [00:01<00:01, 24.83it/s]Capturing CUDA graphs (PIECEWISE):  55%|█████▍    | 28/51 [00:01<00:00, 25.68it/s]Capturing CUDA graphs (PIECEWISE):  61%|██████    | 31/51 [00:01<00:00, 26.17it/s]Capturing CUDA graphs (PIECEWISE):  67%|██████▋   | 34/51 [00:01<00:00, 26.13it/s]Capturing CUDA graphs (PIECEWISE):  75%|███████▍  | 38/51 [00:01<00:00, 27.75it/s]Capturing CUDA graphs (PIECEWISE):  82%|████████▏ | 42/51 [00:01<00:00, 29.02it/s]Capturing CUDA graphs (PIECEWISE):  90%|█████████ | 46/51 [00:01<00:00, 30.10it/s]Capturing CUDA graphs (PIECEWISE):  98%|█████████▊| 50/51 [00:01<00:00, 30.75it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:01<00:00, 25.60it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/2 [00:00<?, ?it/s]Capturing CUDA graphs (FULL): 100%|██████████| 2/2 [00:00<00:00, 22.62it/s]
+JIT kernel warmup (2 compile keys):   0%|          | 0/2 [00:00<?, ?kernel/s]JIT kernel warmup (2 compile keys): 100%|██████████| 2/2 [00:00<00:00, 6558.72kernel/s, _DecoratedTritonJitKernel (1 keys)]
+2026-12-30 00:09:03,968 - INFO - autotuner.py:1260 - flashinfer.jit: [Autotuner]: Autotuning process starts ...
+2026-12-30 00:09:04,194 - INFO - autotune_cache.py:616 - flashinfer.jit: [Autotuner]: Managed autotune cache attached for this process: ManagedAutotuneCache(env_dir='/tmp/flashinfer-san53/.cache/flashinfer/autotune/v2/082a4a546f786e1c', hits=0, misses=0)
+2026-12-30 00:09:04,355 - INFO - autotuner.py:1286 - flashinfer.jit: [Autotuner]: Autotuning process ends
+Capturing CUDA graphs (PIECEWISE):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (PIECEWISE):   4%|▍         | 2/51 [00:00<00:02, 18.18it/s]Capturing CUDA graphs (PIECEWISE):  10%|▉         | 5/51 [00:00<00:02, 20.13it/s]Capturing CUDA graphs (PIECEWISE):  16%|█▌        | 8/51 [00:00<00:02, 20.71it/s]Capturing CUDA graphs (PIECEWISE):  22%|██▏       | 11/51 [00:00<00:01, 22.09it/s]Capturing CUDA graphs (PIECEWISE):  27%|██▋       | 14/51 [00:00<00:01, 22.96it/s]Capturing CUDA graphs (PIECEWISE):  33%|███▎      | 17/51 [00:00<00:01, 23.90it/s]Capturing CUDA graphs (PIECEWISE):  39%|███▉      | 20/51 [00:00<00:01, 25.26it/s]Capturing CUDA graphs (PIECEWISE):  45%|████▌     | 23/51 [00:00<00:01, 26.21it/s]Capturing CUDA graphs (PIECEWISE):  51%|█████     | 26/51 [00:01<00:00, 27.08it/s]Capturing CUDA graphs (PIECEWISE):  57%|█████▋    | 29/51 [00:01<00:00, 27.82it/s]Capturing CUDA graphs (PIECEWISE):  63%|██████▎   | 32/51 [00:01<00:00, 28.35it/s]Capturing CUDA graphs (PIECEWISE):  71%|███████   | 36/51 [00:01<00:00, 29.71it/s]Capturing CUDA graphs (PIECEWISE):  78%|███████▊  | 40/51 [00:01<00:00, 30.74it/s]Capturing CUDA graphs (PIECEWISE):  86%|████████▋ | 44/51 [00:01<00:00, 31.66it/s]Capturing CUDA graphs (PIECEWISE):  94%|█████████▍| 48/51 [00:01<00:00, 32.55it/s]Capturing CUDA graphs (PIECEWISE): 100%|██████████| 51/51 [00:01<00:00, 27.83it/s]
+Capturing CUDA graphs (FULL):   0%|          | 0/51 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):   6%|▌         | 3/51 [00:00<00:02, 23.48it/s]Capturing CUDA graphs (FULL):  12%|█▏        | 6/51 [00:00<00:01, 23.66it/s]Capturing CUDA graphs (FULL):  18%|█▊        | 9/51 [00:00<00:01, 24.20it/s]Capturing CUDA graphs (FULL):  24%|██▎       | 12/51 [00:00<00:01, 25.63it/s]Capturing CUDA graphs (FULL):  29%|██▉       | 15/51 [00:00<00:01, 26.86it/s]Capturing CUDA graphs (FULL):  37%|███▋      | 19/51 [00:00<00:01, 28.96it/s]Capturing CUDA graphs (FULL):  45%|████▌     | 23/51 [00:00<00:00, 30.75it/s]Capturing CUDA graphs (FULL):  53%|█████▎    | 27/51 [00:00<00:00, 32.22it/s]Capturing CUDA graphs (FULL):  61%|██████    | 31/51 [00:01<00:00, 33.59it/s]Capturing CUDA graphs (FULL):  69%|██████▊   | 35/51 [00:01<00:00, 35.34it/s]Capturing CUDA graphs (FULL):  78%|███████▊  | 40/51 [00:01<00:00, 37.39it/s]Capturing CUDA graphs (FULL):  88%|████████▊ | 45/51 [00:01<00:00, 36.39it/s]Capturing CUDA graphs (FULL):  98%|█████████▊| 50/51 [00:01<00:00, 39.58it/s]Capturing CUDA graphs (FULL): 100%|██████████| 51/51 [00:01<00:00, 33.27it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1498, in <module>
+    main()
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1450, in main
+    row = run_exp3_config(
+          ^^^^^^^^^^^^^^^^
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1239, in run_exp3_config
+    inf = backend.generate(q, enable_prefix_cache=enable_prefix)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1067, in generate
+    outputs = self.llm.generate([prompt], sp, use_tqdm=False)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/llm.py", line 521, in generate
+    return self._run_completion(
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 364, in _run_completion
+    self._add_completion_requests(
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 332, in _add_completion_requests
+    return self._render_and_add_requests(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 591, in _render_and_add_requests
+    raise e
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 577, in _render_and_add_requests
+    for i, prompt in enumerate(prompts):
+                     ^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 334, in <genexpr>
+    self._preprocess_cmpl_one(
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 163, in _preprocess_cmpl_one
+    (engine_input,) = self._preprocess_cmpl(
+                      ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/entrypoints/common/offline.py", line 151, in _preprocess_cmpl
+    return renderer.render_cmpl(
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/base.py", line 1629, in render_cmpl
+    tok_prompts = self.tokenize_prompts(dict_prompts, tok_params)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/base.py", line 1067, in tokenize_prompts
+    return [self.tokenize_prompt(prompt, params) for prompt in prompts]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/base.py", line 1060, in tokenize_prompt
+    return self._tokenize_singleton_prompt(prompt, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/base.py", line 943, in _tokenize_singleton_prompt
+    prompt = params.apply_post_tokenization(self.tokenizer, prompt)  # type: ignore[arg-type]
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/params.py", line 719, in apply_post_tokenization
+    prompt["prompt_token_ids"] = self._validate_tokens(
+                                 ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/params.py", line 681, in _validate_tokens
+    tokens = validator(tokenizer, tokens)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.venvs/semcache/lib/python3.12/site-packages/vllm/renderers/params.py", line 658, in _token_len_check
+    raise VLLMValidationError(
+vllm.exceptions.VLLMValidationError: This model's maximum context length is 8192 tokens. However, your prompt contains at least 8193 input tokens, which exceeds this limit even without any output tokens. Please reduce the length of the input prompt. (parameter=input_tokens, value=8193)
+[2026-12-30T00:15:17.806] error: *** JOB 14432924 ON compsci-cluster-fitz-48 CANCELLED AT 2026-12-30T00:15:17 DUE to SIGNAL Terminated ***

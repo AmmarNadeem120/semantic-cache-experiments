@@ -1,0 +1,580 @@
+name, memory.total [MiB], power.limit [W]
+NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition, 97887 MiB, 300.00 W
+[Qasper] Downloading official AllenAI tarball from https://qasper-dataset.s3-us-west-2.amazonaws.com/qasper-train-dev-v0.3.tgz...
+[Qasper] Loaded 8 papers via HF parquet mirror.
+[qasper] Document char lengths: [26000, 26000, 26000, 21802, 24710, 13236, 26000, 15265]
+[vLLM] Exact KV cache budget: 1246 blocks @ block_size=16 (19936 total KV tokens for prefix_cap=4; doc_tokens=[5302, 5929, 5355, 4494, 5259, 2766, 5913, 3281])
+(MainProcess pid=3845382) INFO 12-28 23:59:31 [startup.py:96] non-default args: {'trust_remote_code': True, 'max_model_len': 8192, 'block_size': 16, 'enable_prefix_caching': True, 'gpu_memory_utilization': 0.85, 'disable_log_stats': True, 'renderer_num_workers': 1, 'num_gpu_blocks_override': 1246, 'model': 'Qwen/Qwen3-8B'}
+(MainProcess pid=3845382) WARNING 12-28 23:59:31 [interface.py:1740] Unknown vLLM environment variable detected: VLLM_ATTENTION_BACKEND
+(MainProcess pid=3845382) INFO 12-28 23:59:32 [model.py:800] Resolved architecture: Qwen3ForCausalLM
+(MainProcess pid=3845382) INFO 12-28 23:59:32 [model.py:2479] Using max model len 8192
+(MainProcess pid=3845382) INFO 12-28 23:59:34 [scheduler.py:422] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=3845382) INFO 12-28 23:59:34 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=3845382) INFO 12-28 23:59:36 [numa_utils.py:576] Automatic NUMA binding unavailable on this host; starting unbound. Enable debug logging for the skip reason.
+(EngineCore pid=3845621) INFO 12-28 23:59:37 [core.py:162] Initializing a V1 LLM engine (v0.36.0) with config: model='Qwen/Qwen3-8B', speculative_config=None, tokenizer='Qwen/Qwen3-8B', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=True, dtype=torch.bfloat16, max_seq_len=8192, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, compact_layers=False, max_bytes=None, object_key_prefix=None, object_store='mooncake', object_store_extra_config={}), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=Qwen/Qwen3-8B, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::short_conv', 'vllm::zaya_cca', 'vllm::zaya_single_forward_attention', 'vllm::zaya_single_forward_attend', 'vllm::zaya_ar_decode_attention', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::qwen_gdn_attention_core_fused_norm_rocm', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::nemotron_shortcut_gdp', 'vllm::nemotron_shortcut_sdsa_indexer', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::step5_csa_attention', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': False, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'prefill_cudagraph_capture_token_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_prefill_cudagraph_capture_tokens': 512, 'decode_cudagraph_capture_request_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_decode_cudagraph_capture_requests': 512, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_mla_dual_rms_norm': None, 'fuse_rope_kvcache': None, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native']), enable_flashinfer_autotune=True, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, deepep_v2_do_expand=False, deepep_v2_do_cpu_sync=False, monokernel=False, amd_kernels=AmdKernelsConfig(enabled=True, serving_transient_gib=None, disabled_routes=[], indexer_max_ctx=0, prefill_warmup=True), moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)
+(EngineCore pid=3845621) INFO 12-28 23:59:38 [parallel_state.py:2022] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_8a52a7a9dda04a29b6e7b9fe4ad1eeee backend=nccl
+(EngineCore pid=3845621) INFO 12-28 23:59:38 [parallel_state.py:2510] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=3845621) WARNING 12-28 23:59:38 [flashinfer.py:151] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.6.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=3845621) INFO 12-28 23:59:39 [cuda.py:240] NVIDIA Confidential Computing not detected via NVML
+(EngineCore pid=3845621) INFO 12-28 23:59:39 [model_runner.py:432] Loading model from scratch...
+(EngineCore pid=3845621) INFO 12-28 23:59:41 [flash_attn.py:1292] Using FlashAttention version 2
+(EngineCore pid=3845621) INFO 12-28 23:59:41 [base_loader.py:150] Initializing model took 2.802290 seconds
+(EngineCore pid=3845621) INFO 12-28 23:59:42 [weight_utils.py:1136] Filesystem type for checkpoints: NFS. Checkpoint size: 15.26 GiB. Available RAM: 966.49 GiB.
+(EngineCore pid=3845621) INFO 12-28 23:59:42 [weight_utils.py:1097] Prefetching checkpoint files into page cache started (in background, num_threads=8, block_size=16777216 bytes)
+(EngineCore pid=3845621) INFO 12-29 00:01:09 [weight_utils.py:1069] Prefetching checkpoint files: 10% (1/5)
+(EngineCore pid=3845621) INFO 12-29 00:03:00 [weight_utils.py:1069] Prefetching checkpoint files: 20% (2/5)
+(EngineCore pid=3845621) INFO 12-29 00:03:36 [weight_utils.py:1069] Prefetching checkpoint files: 30% (3/5)
+(EngineCore pid=3845621) INFO 12-29 00:03:37 [weight_utils.py:1069] Prefetching checkpoint files: 40% (4/5)
+(EngineCore pid=3845621) INFO 12-29 00:03:47 [weight_utils.py:1069] Prefetching checkpoint files: 50% (5/5)
+(EngineCore pid=3845621) INFO 12-29 00:03:47 [weight_utils.py:1092] Prefetching checkpoint files into page cache finished in 245.02s
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [default_loader.py:581] Loading weights took 246.08 seconds
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [utils.py:486] Backends selected for Qwen3ForCausalLM (Qwen/Qwen3-8B):
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [utils.py:486]   layer     | count | backend                  | modules
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [utils.py:486]   attention |    36 | FLASH_ATTN               | model.layers.[0-35].self_attn.attn
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [utils.py:486]   linear    |   146 | unquantized [w=bfloat16] | model.embed_tokens, model.layers.[0-35].self_attn.{qkv_proj,o_proj}, model.layers.[0-35].mlp.{gate_up_proj,down_proj}, lm_head
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [model_runner.py:472] Model loading took 15.27 GiB memory and 249.156526 seconds
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [topk_topp_sampler.py:102] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [torch_utils.py:302] Reducing Torch threads from 6 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=3845621) INFO 12-29 00:03:48 [utils.py:496] Using LBNHC KV cache layout.
+(EngineCore pid=3845621) INFO 12-29 00:03:52 [caching.py:357] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=37
+(EngineCore pid=3845621) INFO 12-29 00:03:52 [decorators.py:322] [backbone] Directly load AOT compilation from path /home/users/san53/.cache/vllm/torch_compile_cache/torch_aot_compile/dcff71069fe6a1a48d0dbd6536dd4f350f2ce98e7a91c55f0e571f71777f59c3/rank_0_0/model
+(EngineCore pid=3845621) INFO 12-29 00:03:52 [monitor.py:72] [backbone] torch.compile took 0.89 s in total
+(EngineCore pid=3845621) INFO 12-29 00:03:53 [monitor.py:101] [backbone] Initial profiling/warmup run took 0.70 s
+(EngineCore pid=3845621) INFO 12-29 00:03:56 [model_runner.py:1295] Graph capturing finished in 3 secs, took 0.36 GiB
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [gpu_worker.py:905] Available KV cache memory: 62.86 GiB
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [gpu_worker.py:919] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8453 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8547. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [kv_cache_planning.py:1363] Overriding num_gpu_blocks=28609 with num_gpu_blocks_override=1246
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [kv_cache_utils.py:1200] GPU KV cache size: 19,936 tokens, Maximum concurrency for 8,192 tokens per request: 2.43x
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [kernel_warmup.py:298] JIT kernel warmup starting.
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [kernel_warmup.py:308] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=3845621) INFO 12-29 00:03:57 [kernel_warmup.py:670] Using FlashInfer managed autotune cache (root=flashinfer default). Pass --disable-flashinfer-autotune to skip autotuning.
+(EngineCore pid=3845621) INFO 12-29 00:03:59 [kernel_warmup.py:555] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=3845621) INFO 12-29 00:04:05 [model_runner.py:1295] Graph capturing finished in 5 secs, took 0.21 GiB
+(EngineCore pid=3845621) INFO 12-29 00:04:05 [gpu_worker.py:1214] CUDA graph pool memory: 0.21 GiB (actual), 0.45 GiB (estimated), difference: 0.23 GiB (110.1%).
+(EngineCore pid=3845621) INFO 12-29 00:04:05 [gpu_worker.py:1277] Free memory on device (94.19/94.97 GiB) on startup. Desired GPU memory utilization is (0.85, 80.72 GiB). Actual usage is 16.0 GiB for consumed memory (weights + non-torch), 1.86 GiB for peak activation, and 0.21 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=67113079604` (62.5 GiB) to fit into requested memory, or `--kv-cache-memory=81568931840` (75.97 GiB) to fully utilize gpu memory. Current kv cache memory in use is 62.86 GiB.
+(EngineCore pid=3845621) INFO 12-29 00:04:06 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=3845621) INFO 12-29 00:04:07 [core.py:433] init engine (profile, create kv cache, warmup model) took 18.68 s (compilation: 0.89 s)
+(EngineCore pid=3845621) INFO 12-29 00:04:07 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=3845382) INFO 12-29 00:04:07 [hf.py:772] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+[Exp3 wl=uniform seed=42] Running A_no_cache (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:04:07 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=270.6s | E=0.0J | E/corr=0.0J | p95=0.90s | rps=1.66 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2167075 | out_toks=10706 | F1=0.341 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=uniform seed=42] Running B_prefix_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:10:06 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=203.1s | E=0.0J | E/corr=0.0J | p95=0.79s | rps=2.22 | opt=0.0ms | hr=0.0% | p_miss=230 | uncached_toks=1102503 | out_toks=10568 | F1=0.339 | false_hit=0.0% | cal_PR=1.14
+[Exp3 wl=uniform seed=42] Running D_semantic_lru (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:14:34 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=149.4s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=3.01 | opt=1.7ms | hr=27.1% | p_miss=177 | uncached_toks=849313 | out_toks=7409 | F1=0.334 | false_hit=0.0% | cal_PR=1.12
+[Exp3 wl=uniform seed=42] Running E_semantic_lfu (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:17:51 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=123.0s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=3.66 | opt=3.0ms | hr=34.9% | p_miss=144 | uncached_toks=674582 | out_toks=6313 | F1=0.346 | false_hit=0.0% | cal_PR=0.58
+[Exp3 wl=uniform seed=42] Running F_static_concentration (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:20:33 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=118.4s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=3.80 | opt=7.0ms | hr=34.7% | p_miss=126 | uncached_toks=610117 | out_toks=6278 | F1=0.344 | false_hit=0.0% | cal_PR=0.87
+[Exp3 wl=uniform seed=42] Running G_direct_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:23:12 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.5s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.04 | opt=273.0ms | hr=38.0% | p_miss=127 | uncached_toks=586597 | out_toks=5849 | F1=0.348 | false_hit=0.0% | cal_PR=0.47
+[Exp3 wl=uniform seed=42] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:25:44 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=118.2s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.81 | opt=54.4ms | hr=34.9% | p_miss=122 | uncached_toks=575904 | out_toks=6437 | F1=0.341 | false_hit=0.0% | cal_PR=0.47
+[Exp3 wl=uniform seed=42] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:28:24 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=117.2s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.84 | opt=41.5ms | hr=35.8% | p_miss=124 | uncached_toks=585992 | out_toks=6315 | F1=0.332 | false_hit=0.0% | cal_PR=0.71
+[Exp3 wl=uniform seed=43] Running A_no_cache (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:31:02 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=264.9s | E=0.0J | E/corr=0.0J | p95=0.86s | rps=1.70 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2144317 | out_toks=10274 | F1=0.356 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=uniform seed=43] Running B_prefix_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:36:58 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=192.0s | E=0.0J | E/corr=0.0J | p95=0.77s | rps=2.34 | opt=0.0ms | hr=0.0% | p_miss=208 | uncached_toks=996113 | out_toks=10128 | F1=0.357 | false_hit=0.0% | cal_PR=1.22
+[Exp3 wl=uniform seed=43] Running D_semantic_lru (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:41:15 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=136.8s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=3.29 | opt=1.7ms | hr=28.2% | p_miss=161 | uncached_toks=764791 | out_toks=6934 | F1=0.359 | false_hit=0.0% | cal_PR=1.29
+[Exp3 wl=uniform seed=43] Running E_semantic_lfu (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:44:21 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=102.8s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=4.38 | opt=2.9ms | hr=40.9% | p_miss=110 | uncached_toks=524704 | out_toks=5448 | F1=0.365 | false_hit=0.0% | cal_PR=1.11
+[Exp3 wl=uniform seed=43] Running F_static_concentration (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:46:49 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.1s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=4.02 | opt=6.9ms | hr=34.9% | p_miss=120 | uncached_toks=589629 | out_toks=5841 | F1=0.354 | false_hit=0.0% | cal_PR=1.13
+[Exp3 wl=uniform seed=43] Running G_direct_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:49:26 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=110.3s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=4.08 | opt=23.4ms | hr=37.6% | p_miss=112 | uncached_toks=535673 | out_toks=6031 | F1=0.356 | false_hit=0.0% | cal_PR=0.94
+[Exp3 wl=uniform seed=43] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:52:03 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=113.9s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.95 | opt=40.9ms | hr=38.0% | p_miss=128 | uncached_toks=606647 | out_toks=5950 | F1=0.358 | false_hit=0.0% | cal_PR=0.94
+[Exp3 wl=uniform seed=43] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:54:42 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=115.0s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.91 | opt=42.2ms | hr=36.4% | p_miss=121 | uncached_toks=582827 | out_toks=6153 | F1=0.359 | false_hit=0.0% | cal_PR=1.05
+[Exp3 wl=uniform seed=44] Running A_no_cache (vllm)...
+(EngineCore pid=3845621) INFO 12-29 00:57:23 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=264.0s | E=0.0J | E/corr=0.0J | p95=0.85s | rps=1.70 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2155083 | out_toks=10123 | F1=0.365 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=uniform seed=44] Running B_prefix_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:03:17 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=191.5s | E=0.0J | E/corr=0.0J | p95=0.78s | rps=2.35 | opt=0.0ms | hr=0.0% | p_miss=210 | uncached_toks=1022045 | out_toks=9976 | F1=0.365 | false_hit=0.0% | cal_PR=0.69
+[Exp3 wl=uniform seed=44] Running D_semantic_lru (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:07:35 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=148.3s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=3.03 | opt=1.8ms | hr=25.1% | p_miss=180 | uncached_toks=845736 | out_toks=7475 | F1=0.365 | false_hit=0.0% | cal_PR=0.94
+[Exp3 wl=uniform seed=44] Running E_semantic_lfu (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:10:59 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.9s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.92 | opt=3.2ms | hr=38.0% | p_miss=128 | uncached_toks=606508 | out_toks=6035 | F1=0.369 | false_hit=0.0% | cal_PR=0.67
+[Exp3 wl=uniform seed=44] Running F_static_concentration (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:13:41 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=113.0s | E=0.0J | E/corr=0.0J | p95=0.64s | rps=3.98 | opt=7.2ms | hr=36.4% | p_miss=116 | uncached_toks=542391 | out_toks=6234 | F1=0.365 | false_hit=0.0% | cal_PR=0.95
+[Exp3 wl=uniform seed=44] Running G_direct_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:16:22 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.8s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.92 | opt=23.5ms | hr=37.6% | p_miss=126 | uncached_toks=591906 | out_toks=6105 | F1=0.370 | false_hit=0.0% | cal_PR=0.77
+[Exp3 wl=uniform seed=44] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:19:09 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=120.4s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.74 | opt=43.5ms | hr=36.0% | p_miss=137 | uncached_toks=634812 | out_toks=6334 | F1=0.366 | false_hit=0.0% | cal_PR=0.83
+[Exp3 wl=uniform seed=44] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:22:00 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.4s | E=0.0J | E/corr=0.0J | p95=0.64s | rps=4.04 | opt=39.1ms | hr=38.0% | p_miss=114 | uncached_toks=544928 | out_toks=6068 | F1=0.371 | false_hit=0.0% | cal_PR=0.72
+[Exp3 wl=uniform seed=45] Running A_no_cache (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:24:41 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=268.1s | E=0.0J | E/corr=0.0J | p95=0.87s | rps=1.68 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2201780 | out_toks=10190 | F1=0.365 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=uniform seed=45] Running B_prefix_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:30:37 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=191.2s | E=0.0J | E/corr=0.0J | p95=0.79s | rps=2.35 | opt=0.0ms | hr=0.0% | p_miss=208 | uncached_toks=998164 | out_toks=10069 | F1=0.371 | false_hit=0.0% | cal_PR=0.87
+[Exp3 wl=uniform seed=45] Running D_semantic_lru (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:34:50 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=145.9s | E=0.0J | E/corr=0.0J | p95=0.77s | rps=3.08 | opt=1.7ms | hr=26.2% | p_miss=177 | uncached_toks=834741 | out_toks=7307 | F1=0.362 | false_hit=0.0% | cal_PR=1.08
+[Exp3 wl=uniform seed=45] Running E_semantic_lfu (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:38:04 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=115.9s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.88 | opt=2.9ms | hr=38.0% | p_miss=120 | uncached_toks=574050 | out_toks=6268 | F1=0.372 | false_hit=0.0% | cal_PR=0.76
+[Exp3 wl=uniform seed=45] Running F_static_concentration (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:40:41 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.5s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=4.15 | opt=6.8ms | hr=38.0% | p_miss=103 | uncached_toks=488075 | out_toks=6104 | F1=0.365 | false_hit=0.0% | cal_PR=0.76
+[Exp3 wl=uniform seed=45] Running G_direct_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:43:11 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.9s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.92 | opt=22.6ms | hr=38.0% | p_miss=118 | uncached_toks=562256 | out_toks=6265 | F1=0.373 | false_hit=0.0% | cal_PR=0.63
+[Exp3 wl=uniform seed=45] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:45:47 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=116.9s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.85 | opt=42.0ms | hr=37.8% | p_miss=123 | uncached_toks=586782 | out_toks=6287 | F1=0.363 | false_hit=0.0% | cal_PR=0.95
+[Exp3 wl=uniform seed=45] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:48:28 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.7s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.92 | opt=41.1ms | hr=38.7% | p_miss=112 | uncached_toks=539988 | out_toks=6366 | F1=0.368 | false_hit=0.0% | cal_PR=0.69
+[Exp3 wl=uniform seed=46] Running A_no_cache (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:51:09 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=267.6s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.68 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2148702 | out_toks=10463 | F1=0.371 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=uniform seed=46] Running B_prefix_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 01:57:03 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=203.1s | E=0.0J | E/corr=0.0J | p95=0.80s | rps=2.22 | opt=0.0ms | hr=0.0% | p_miss=243 | uncached_toks=1156190 | out_toks=10267 | F1=0.372 | false_hit=0.0% | cal_PR=1.25
+[Exp3 wl=uniform seed=46] Running D_semantic_lru (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:01:27 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=151.4s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=2.97 | opt=1.7ms | hr=27.1% | p_miss=195 | uncached_toks=936535 | out_toks=7252 | F1=0.371 | false_hit=0.0% | cal_PR=1.17
+[Exp3 wl=uniform seed=46] Running E_semantic_lfu (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:04:45 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.7s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.99 | opt=3.2ms | hr=40.4% | p_miss=125 | uncached_toks=592538 | out_toks=5924 | F1=0.375 | false_hit=0.0% | cal_PR=0.94
+[Exp3 wl=uniform seed=46] Running F_static_concentration (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:07:21 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=118.7s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.79 | opt=7.5ms | hr=34.2% | p_miss=113 | uncached_toks=547417 | out_toks=6635 | F1=0.373 | false_hit=0.0% | cal_PR=1.12
+[Exp3 wl=uniform seed=46] Running G_direct_only (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:10:02 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.1s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.01 | opt=21.8ms | hr=41.1% | p_miss=121 | uncached_toks=577492 | out_toks=5974 | F1=0.372 | false_hit=0.0% | cal_PR=1.36
+[Exp3 wl=uniform seed=46] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:12:38 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=116.6s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=3.86 | opt=40.4ms | hr=38.9% | p_miss=117 | uncached_toks=560980 | out_toks=6420 | F1=0.370 | false_hit=0.0% | cal_PR=1.01
+[Exp3 wl=uniform seed=46] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=3845621) INFO 12-29 02:15:18 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=115.5s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=3.89 | opt=37.6ms | hr=39.6% | p_miss=114 | uncached_toks=548069 | out_toks=6411 | F1=0.369 | false_hit=0.0% | cal_PR=1.06
+
+=== Experiment 3 Summary ===
+                              eval_wall_sec  energy_joules  semantic_hit_rate_pct  prefix_misses  uncached_input_tokens  mean_f1  false_cache_reuse_rate_pct
+config_id                                                                                                                                                   
+A_no_cache                           267.06            0.0                   0.00          450.0              2163391.4     0.36                         0.0
+B_prefix_only                        196.19            0.0                   0.00          219.8              1055003.0     0.36                         0.0
+D_semantic_lru                       146.36            0.0                  26.76          178.0               846223.2     0.36                         0.0
+E_semantic_lfu                       113.86            0.0                  38.44          125.4               594476.4     0.37                         0.0
+F_static_concentration               114.13            0.0                  35.64          115.6               555525.8     0.36                         0.0
+G_direct_only                        112.72            0.0                  38.44          120.8               570784.8     0.36                         0.0
+H_raw_counterfactual                 117.20            0.0                  37.11          125.4               593025.0     0.36                         0.0
+I_coordinated_counterfactual         114.76            0.0                  37.69          117.0               560360.8     0.36                         0.0
+(MainProcess pid=3845382) INFO 12-29 02:17:59 [utils.py:753] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=3845621) INFO 12-29 02:17:59 [core.py:1752] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=3845621) INFO 12-29 02:17:59 [core.py:1982] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=3845621) INFO 12-29 02:17:59 [core.py:2015] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=3845621) INFO 12-29 02:17:59 [core.py:1800] [shutdown] EngineCore: exiting busy loop
+[Qasper] Loaded 8 papers from official AllenAI S3 v0.3 dev split.
+[qasper] Document char lengths: [26000, 26000, 26000, 26000, 26000, 26000, 26000, 26000]
+[vLLM] Exact KV cache budget: 1448 blocks @ block_size=16 (23168 total KV tokens for prefix_cap=4; doc_tokens=[5302, 5929, 5355, 5913, 5938, 5289, 5561, 5242])
+(MainProcess pid=3920974) INFO 12-29 02:22:05 [startup.py:96] non-default args: {'trust_remote_code': True, 'max_model_len': 8192, 'block_size': 16, 'enable_prefix_caching': True, 'gpu_memory_utilization': 0.85, 'disable_log_stats': True, 'renderer_num_workers': 1, 'num_gpu_blocks_override': 1448, 'model': 'Qwen/Qwen3-8B'}
+(MainProcess pid=3920974) WARNING 12-29 02:22:05 [interface.py:1740] Unknown vLLM environment variable detected: VLLM_ATTENTION_BACKEND
+(MainProcess pid=3920974) INFO 12-29 02:22:05 [model.py:800] Resolved architecture: Qwen3ForCausalLM
+(MainProcess pid=3920974) INFO 12-29 02:22:05 [model.py:2479] Using max model len 8192
+(MainProcess pid=3920974) INFO 12-29 02:22:06 [scheduler.py:422] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=3920974) INFO 12-29 02:22:06 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=3920974) INFO 12-29 02:22:08 [numa_utils.py:576] Automatic NUMA binding unavailable on this host; starting unbound. Enable debug logging for the skip reason.
+(EngineCore pid=4107889) INFO 12-29 02:22:08 [core.py:162] Initializing a V1 LLM engine (v0.36.0) with config: model='Qwen/Qwen3-8B', speculative_config=None, tokenizer='Qwen/Qwen3-8B', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=True, dtype=torch.bfloat16, max_seq_len=8192, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, compact_layers=False, max_bytes=None, object_key_prefix=None, object_store='mooncake', object_store_extra_config={}), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=Qwen/Qwen3-8B, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::short_conv', 'vllm::zaya_cca', 'vllm::zaya_single_forward_attention', 'vllm::zaya_single_forward_attend', 'vllm::zaya_ar_decode_attention', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::qwen_gdn_attention_core_fused_norm_rocm', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::nemotron_shortcut_gdp', 'vllm::nemotron_shortcut_sdsa_indexer', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::step5_csa_attention', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': False, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'prefill_cudagraph_capture_token_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_prefill_cudagraph_capture_tokens': 512, 'decode_cudagraph_capture_request_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_decode_cudagraph_capture_requests': 512, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_mla_dual_rms_norm': None, 'fuse_rope_kvcache': None, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native']), enable_flashinfer_autotune=True, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, deepep_v2_do_expand=False, deepep_v2_do_cpu_sync=False, monokernel=False, amd_kernels=AmdKernelsConfig(enabled=True, serving_transient_gib=None, disabled_routes=[], indexer_max_ctx=0, prefill_warmup=True), moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)
+(EngineCore pid=4107889) INFO 12-29 02:22:10 [parallel_state.py:2022] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_ec3174e6612841a5bf87f256ceabbdd4 backend=nccl
+(EngineCore pid=4107889) INFO 12-29 02:22:10 [parallel_state.py:2510] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=4107889) WARNING 12-29 02:22:10 [flashinfer.py:151] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.6.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=4107889) INFO 12-29 02:22:11 [cuda.py:240] NVIDIA Confidential Computing not detected via NVML
+(EngineCore pid=4107889) INFO 12-29 02:22:11 [model_runner.py:432] Loading model from scratch...
+(EngineCore pid=4107889) INFO 12-29 02:22:12 [flash_attn.py:1292] Using FlashAttention version 2
+(EngineCore pid=4107889) INFO 12-29 02:22:12 [base_loader.py:150] Initializing model took 1.413910 seconds
+(EngineCore pid=4107889) INFO 12-29 02:22:12 [weight_utils.py:1136] Filesystem type for checkpoints: NFS. Checkpoint size: 15.26 GiB. Available RAM: 953.62 GiB.
+(EngineCore pid=4107889) INFO 12-29 02:22:12 [weight_utils.py:1097] Prefetching checkpoint files into page cache started (in background, num_threads=8, block_size=16777216 bytes)
+(EngineCore pid=4107889) INFO 12-29 02:22:12 [weight_utils.py:1069] Prefetching checkpoint files: 10% (1/5)
+(EngineCore pid=4107889) INFO 12-29 02:22:13 [weight_utils.py:1069] Prefetching checkpoint files: 20% (2/5)
+(EngineCore pid=4107889) INFO 12-29 02:22:13 [weight_utils.py:1069] Prefetching checkpoint files: 30% (3/5)
+(EngineCore pid=4107889) INFO 12-29 02:22:13 [weight_utils.py:1069] Prefetching checkpoint files: 40% (4/5)
+(EngineCore pid=4107889) INFO 12-29 02:22:13 [weight_utils.py:1069] Prefetching checkpoint files: 50% (5/5)
+(EngineCore pid=4107889) INFO 12-29 02:22:13 [weight_utils.py:1092] Prefetching checkpoint files into page cache finished in 0.54s
+(EngineCore pid=4107889) INFO 12-29 02:22:14 [default_loader.py:581] Loading weights took 2.13 seconds
+(EngineCore pid=4107889) INFO 12-29 02:22:14 [utils.py:486] Backends selected for Qwen3ForCausalLM (Qwen/Qwen3-8B):
+(EngineCore pid=4107889) INFO 12-29 02:22:14 [utils.py:486]   layer     | count | backend                  | modules
+(EngineCore pid=4107889) INFO 12-29 02:22:14 [utils.py:486]   attention |    36 | FLASH_ATTN               | model.layers.[0-35].self_attn.attn
+(EngineCore pid=4107889) INFO 12-29 02:22:14 [utils.py:486]   linear    |   146 | unquantized [w=bfloat16] | model.embed_tokens, model.layers.[0-35].self_attn.{qkv_proj,o_proj}, model.layers.[0-35].mlp.{gate_up_proj,down_proj}, lm_head
+(EngineCore pid=4107889) INFO 12-29 02:22:15 [model_runner.py:472] Model loading took 15.27 GiB memory and 3.814662 seconds
+(EngineCore pid=4107889) INFO 12-29 02:22:15 [topk_topp_sampler.py:102] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=4107889) INFO 12-29 02:22:15 [torch_utils.py:302] Reducing Torch threads from 6 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=4107889) INFO 12-29 02:22:15 [utils.py:496] Using LBNHC KV cache layout.
+(EngineCore pid=4107889) INFO 12-29 02:22:16 [caching.py:357] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=37
+(EngineCore pid=4107889) INFO 12-29 02:22:16 [decorators.py:322] [backbone] Directly load AOT compilation from path /home/users/san53/.cache/vllm/torch_compile_cache/torch_aot_compile/dcff71069fe6a1a48d0dbd6536dd4f350f2ce98e7a91c55f0e571f71777f59c3/rank_0_0/model
+(EngineCore pid=4107889) INFO 12-29 02:22:16 [monitor.py:72] [backbone] torch.compile took 0.32 s in total
+(EngineCore pid=4107889) INFO 12-29 02:22:17 [monitor.py:101] [backbone] Initial profiling/warmup run took 0.35 s
+(EngineCore pid=4107889) INFO 12-29 02:22:21 [model_runner.py:1295] Graph capturing finished in 3 secs, took 0.36 GiB
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [gpu_worker.py:905] Available KV cache memory: 62.86 GiB
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [gpu_worker.py:919] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8453 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8547. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kv_cache_planning.py:1363] Overriding num_gpu_blocks=28609 with num_gpu_blocks_override=1448
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kv_cache_utils.py:1200] GPU KV cache size: 23,168 tokens, Maximum concurrency for 8,192 tokens per request: 2.83x
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kernel_warmup.py:298] JIT kernel warmup starting.
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kernel_warmup.py:308] JIT kernel warmup finished in 0.00s.
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kernel_warmup.py:670] Using FlashInfer managed autotune cache (root=flashinfer default). Pass --disable-flashinfer-autotune to skip autotuning.
+(EngineCore pid=4107889) INFO 12-29 02:22:22 [kernel_warmup.py:555] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=4107889) INFO 12-29 02:22:28 [model_runner.py:1295] Graph capturing finished in 5 secs, took 0.21 GiB
+(EngineCore pid=4107889) INFO 12-29 02:22:28 [gpu_worker.py:1214] CUDA graph pool memory: 0.21 GiB (actual), 0.45 GiB (estimated), difference: 0.23 GiB (110.1%).
+(EngineCore pid=4107889) INFO 12-29 02:22:28 [gpu_worker.py:1277] Free memory on device (94.19/94.97 GiB) on startup. Desired GPU memory utilization is (0.85, 80.72 GiB). Actual usage is 16.0 GiB for consumed memory (weights + non-torch), 1.86 GiB for peak activation, and 0.21 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=67113079604` (62.5 GiB) to fit into requested memory, or `--kv-cache-memory=81568931840` (75.97 GiB) to fully utilize gpu memory. Current kv cache memory in use is 62.86 GiB.
+(EngineCore pid=4107889) INFO 12-29 02:22:29 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=4107889) INFO 12-29 02:22:30 [core.py:433] init engine (profile, create kv cache, warmup model) took 15.08 s (compilation: 0.32 s)
+(EngineCore pid=4107889) INFO 12-29 02:22:30 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=3920974) INFO 12-29 02:22:30 [hf.py:772] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+[Exp3 wl=predictable_sequences seed=42] Running A_no_cache (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:22:30 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=294.7s | E=0.0J | E/corr=0.0J | p95=0.90s | rps=1.53 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2536213 | out_toks=10423 | F1=0.281 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=predictable_sequences seed=42] Running B_prefix_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:29:01 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=276.3s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.63 | opt=0.0ms | hr=0.0% | p_miss=432 | uncached_toks=2219785 | out_toks=10329 | F1=0.280 | false_hit=0.0% | cal_PR=1.17
+[Exp3 wl=predictable_sequences seed=42] Running D_semantic_lru (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:35:09 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=280.8s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.60 | opt=2.3ms | hr=0.0% | p_miss=432 | uncached_toks=2219737 | out_toks=10387 | F1=0.280 | false_hit=0.0% | cal_PR=1.26
+[Exp3 wl=predictable_sequences seed=42] Running E_semantic_lfu (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:41:32 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.3s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.04 | opt=2.0ms | hr=50.7% | p_miss=138 | uncached_toks=756331 | out_toks=4901 | F1=0.277 | false_hit=0.0% | cal_PR=0.96
+[Exp3 wl=predictable_sequences seed=42] Running F_static_concentration (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:44:08 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=99.3s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.53 | opt=3.6ms | hr=55.8% | p_miss=125 | uncached_toks=673876 | out_toks=4387 | F1=0.266 | false_hit=0.0% | cal_PR=1.04
+[Exp3 wl=predictable_sequences seed=42] Running G_direct_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:46:31 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.2s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.16 | opt=12199.5ms | hr=51.1% | p_miss=132 | uncached_toks=717473 | out_toks=4881 | F1=0.276 | false_hit=0.0% | cal_PR=1.31
+[Exp3 wl=predictable_sequences seed=42] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:49:17 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=113.2s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=3.98 | opt=90.0ms | hr=46.0% | p_miss=119 | uncached_toks=646240 | out_toks=5659 | F1=0.279 | false_hit=0.0% | cal_PR=0.91
+[Exp3 wl=predictable_sequences seed=42] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:52:01 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=113.9s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=3.95 | opt=30.5ms | hr=43.6% | p_miss=116 | uncached_toks=623290 | out_toks=5836 | F1=0.275 | false_hit=0.0% | cal_PR=0.75
+[Exp3 wl=predictable_sequences seed=43] Running A_no_cache (vllm)...
+(EngineCore pid=4107889) INFO 12-29 02:54:41 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=293.6s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.53 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2536712 | out_toks=10413 | F1=0.283 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=predictable_sequences seed=43] Running B_prefix_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:01:12 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=274.1s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.64 | opt=0.0ms | hr=0.0% | p_miss=432 | uncached_toks=2221260 | out_toks=10296 | F1=0.283 | false_hit=0.0% | cal_PR=1.16
+[Exp3 wl=predictable_sequences seed=43] Running D_semantic_lru (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:07:17 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=277.7s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.62 | opt=2.3ms | hr=0.0% | p_miss=432 | uncached_toks=2221532 | out_toks=10391 | F1=0.284 | false_hit=0.0% | cal_PR=1.09
+[Exp3 wl=predictable_sequences seed=43] Running E_semantic_lfu (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:13:28 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=104.4s | E=0.0J | E/corr=0.0J | p95=0.74s | rps=4.31 | opt=2.0ms | hr=52.9% | p_miss=129 | uncached_toks=709330 | out_toks=4624 | F1=0.292 | false_hit=0.0% | cal_PR=1.29
+[Exp3 wl=predictable_sequences seed=43] Running F_static_concentration (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:15:57 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=102.3s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.40 | opt=4.1ms | hr=53.1% | p_miss=127 | uncached_toks=692939 | out_toks=4519 | F1=0.271 | false_hit=0.0% | cal_PR=1.05
+[Exp3 wl=predictable_sequences seed=43] Running G_direct_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:18:22 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=104.5s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.31 | opt=17.3ms | hr=51.6% | p_miss=128 | uncached_toks=699462 | out_toks=4674 | F1=0.284 | false_hit=0.0% | cal_PR=1.23
+[Exp3 wl=predictable_sequences seed=43] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:20:53 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=110.2s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=4.08 | opt=36.8ms | hr=41.6% | p_miss=109 | uncached_toks=599210 | out_toks=5627 | F1=0.285 | false_hit=0.0% | cal_PR=1.16
+[Exp3 wl=predictable_sequences seed=43] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:23:30 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.0s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=4.16 | opt=31.2ms | hr=44.9% | p_miss=113 | uncached_toks=624446 | out_toks=5345 | F1=0.290 | false_hit=0.0% | cal_PR=1.12
+[Exp3 wl=predictable_sequences seed=44] Running A_no_cache (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:26:00 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=293.5s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.53 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2537063 | out_toks=10397 | F1=0.278 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=predictable_sequences seed=44] Running B_prefix_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:32:33 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=273.7s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.64 | opt=0.0ms | hr=0.0% | p_miss=432 | uncached_toks=2220505 | out_toks=10273 | F1=0.278 | false_hit=0.0% | cal_PR=1.38
+[Exp3 wl=predictable_sequences seed=44] Running D_semantic_lru (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:38:40 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=275.0s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.64 | opt=2.3ms | hr=0.0% | p_miss=432 | uncached_toks=2220617 | out_toks=10328 | F1=0.278 | false_hit=0.0% | cal_PR=1.37
+[Exp3 wl=predictable_sequences seed=44] Running E_semantic_lfu (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:44:49 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=106.9s | E=0.0J | E/corr=0.0J | p95=0.73s | rps=4.21 | opt=2.7ms | hr=47.3% | p_miss=125 | uncached_toks=685872 | out_toks=4908 | F1=0.274 | false_hit=0.0% | cal_PR=1.53
+[Exp3 wl=predictable_sequences seed=44] Running F_static_concentration (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:47:24 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=105.6s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.26 | opt=5.0ms | hr=49.6% | p_miss=126 | uncached_toks=689575 | out_toks=4765 | F1=0.273 | false_hit=0.0% | cal_PR=1.56
+[Exp3 wl=predictable_sequences seed=44] Running G_direct_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:49:58 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=113.2s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=3.97 | opt=20.4ms | hr=43.1% | p_miss=121 | uncached_toks=664438 | out_toks=5519 | F1=0.289 | false_hit=0.0% | cal_PR=1.01
+[Exp3 wl=predictable_sequences seed=44] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:52:42 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=116.3s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=3.87 | opt=40.5ms | hr=40.2% | p_miss=113 | uncached_toks=622836 | out_toks=5945 | F1=0.283 | false_hit=0.0% | cal_PR=1.22
+[Exp3 wl=predictable_sequences seed=44] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:55:32 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.8s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=3.92 | opt=36.9ms | hr=40.2% | p_miss=117 | uncached_toks=641636 | out_toks=5712 | F1=0.276 | false_hit=0.0% | cal_PR=1.24
+[Exp3 wl=predictable_sequences seed=45] Running A_no_cache (vllm)...
+(EngineCore pid=4107889) INFO 12-29 03:58:19 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=296.0s | E=0.0J | E/corr=0.0J | p95=0.90s | rps=1.52 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2537524 | out_toks=10464 | F1=0.286 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=predictable_sequences seed=45] Running B_prefix_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:04:53 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=275.7s | E=0.0J | E/corr=0.0J | p95=0.87s | rps=1.63 | opt=0.0ms | hr=0.0% | p_miss=432 | uncached_toks=2220532 | out_toks=10270 | F1=0.286 | false_hit=0.0% | cal_PR=1.44
+[Exp3 wl=predictable_sequences seed=45] Running D_semantic_lru (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:11:02 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=275.8s | E=0.0J | E/corr=0.0J | p95=0.87s | rps=1.63 | opt=2.3ms | hr=0.0% | p_miss=432 | uncached_toks=2220644 | out_toks=10277 | F1=0.288 | false_hit=0.0% | cal_PR=1.39
+[Exp3 wl=predictable_sequences seed=45] Running E_semantic_lfu (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:17:11 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=107.1s | E=0.0J | E/corr=0.0J | p95=0.74s | rps=4.20 | opt=2.2ms | hr=50.2% | p_miss=124 | uncached_toks=675336 | out_toks=4941 | F1=0.295 | false_hit=0.0% | cal_PR=1.53
+[Exp3 wl=predictable_sequences seed=45] Running F_static_concentration (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:19:47 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=104.5s | E=0.0J | E/corr=0.0J | p95=0.74s | rps=4.31 | opt=4.5ms | hr=52.7% | p_miss=124 | uncached_toks=670986 | out_toks=4777 | F1=0.293 | false_hit=0.0% | cal_PR=1.45
+[Exp3 wl=predictable_sequences seed=45] Running G_direct_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:22:18 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.7s | E=0.0J | E/corr=0.0J | p95=0.73s | rps=4.14 | opt=17.6ms | hr=50.4% | p_miss=121 | uncached_toks=658253 | out_toks=5197 | F1=0.291 | false_hit=0.0% | cal_PR=1.27
+[Exp3 wl=predictable_sequences seed=45] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:24:55 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.9s | E=0.0J | E/corr=0.0J | p95=0.75s | rps=3.99 | opt=37.3ms | hr=45.1% | p_miss=109 | uncached_toks=591685 | out_toks=5865 | F1=0.287 | false_hit=0.0% | cal_PR=1.30
+[Exp3 wl=predictable_sequences seed=45] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:27:41 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=110.2s | E=0.0J | E/corr=0.0J | p95=0.73s | rps=4.08 | opt=30.6ms | hr=47.3% | p_miss=111 | uncached_toks=601086 | out_toks=5614 | F1=0.284 | false_hit=0.0% | cal_PR=1.28
+[Exp3 wl=predictable_sequences seed=46] Running A_no_cache (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:30:22 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=297.3s | E=0.0J | E/corr=0.0J | p95=0.91s | rps=1.51 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2537602 | out_toks=10564 | F1=0.280 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=predictable_sequences seed=46] Running B_prefix_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:36:59 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=277.2s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.62 | opt=0.0ms | hr=0.0% | p_miss=432 | uncached_toks=2221074 | out_toks=10435 | F1=0.282 | false_hit=0.0% | cal_PR=0.63
+[Exp3 wl=predictable_sequences seed=46] Running D_semantic_lru (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:43:08 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=277.2s | E=0.0J | E/corr=0.0J | p95=0.89s | rps=1.62 | opt=2.5ms | hr=0.0% | p_miss=432 | uncached_toks=2221314 | out_toks=10456 | F1=0.284 | false_hit=0.0% | cal_PR=0.58
+[Exp3 wl=predictable_sequences seed=46] Running E_semantic_lfu (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:49:18 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=102.9s | E=0.0J | E/corr=0.0J | p95=0.73s | rps=4.37 | opt=2.4ms | hr=52.2% | p_miss=129 | uncached_toks=700556 | out_toks=4482 | F1=0.289 | false_hit=0.0% | cal_PR=1.21
+[Exp3 wl=predictable_sequences seed=46] Running F_static_concentration (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:51:48 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.5s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=4.15 | opt=5.0ms | hr=50.2% | p_miss=134 | uncached_toks=734861 | out_toks=4759 | F1=0.289 | false_hit=0.0% | cal_PR=1.01
+[Exp3 wl=predictable_sequences seed=46] Running G_direct_only (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:54:23 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=106.8s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.21 | opt=19.6ms | hr=47.8% | p_miss=123 | uncached_toks=669878 | out_toks=4960 | F1=0.279 | false_hit=0.0% | cal_PR=1.14
+[Exp3 wl=predictable_sequences seed=46] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:56:59 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.3s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=3.94 | opt=37.9ms | hr=42.7% | p_miss=122 | uncached_toks=661824 | out_toks=5603 | F1=0.280 | false_hit=0.0% | cal_PR=0.90
+[Exp3 wl=predictable_sequences seed=46] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=4107889) INFO 12-29 04:59:47 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.2s | E=0.0J | E/corr=0.0J | p95=0.73s | rps=4.05 | opt=32.5ms | hr=44.7% | p_miss=115 | uncached_toks=625583 | out_toks=5557 | F1=0.284 | false_hit=0.0% | cal_PR=0.90
+
+=== Experiment 3 Summary ===
+                              eval_wall_sec  energy_joules  semantic_hit_rate_pct  prefix_misses  uncached_input_tokens  mean_f1  false_cache_reuse_rate_pct
+config_id                                                                                                                                                   
+A_no_cache                           295.04            0.0                   0.00          450.0              2537022.8     0.28                         0.0
+B_prefix_only                        275.40            0.0                   0.00          432.0              2220631.2     0.28                         0.0
+D_semantic_lru                       277.33            0.0                   0.00          432.0              2220768.8     0.28                         0.0
+E_semantic_lfu                       106.52            0.0                  50.67          129.0               705485.0     0.29                         0.0
+F_static_concentration               104.03            0.0                  52.27          127.2               692447.4     0.28                         0.0
+G_direct_only                        108.28            0.0                  48.80          125.0               681900.8     0.28                         0.0
+H_raw_counterfactual                 113.38            0.0                  43.11          114.4               624359.0     0.28                         0.0
+I_coordinated_counterfactual         111.63            0.0                  44.13          114.4               623208.2     0.28                         0.0
+(MainProcess pid=3920974) INFO 12-29 05:02:31 [utils.py:753] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=4107889) INFO 12-29 05:02:31 [core.py:1752] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=4107889) INFO 12-29 05:02:31 [core.py:1982] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=4107889) INFO 12-29 05:02:31 [core.py:2015] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=4107889) INFO 12-29 05:02:31 [core.py:1800] [shutdown] EngineCore: exiting busy loop
+[Qasper] Loaded 8 papers from official AllenAI S3 v0.3 dev split.
+[qasper] Document char lengths: [26000, 26000, 26000, 26000, 26000, 26000, 26000, 26000]
+[vLLM] Exact KV cache budget: 1448 blocks @ block_size=16 (23168 total KV tokens for prefix_cap=4; doc_tokens=[5302, 5929, 5355, 5913, 5938, 5289, 5561, 5242])
+(MainProcess pid=71313) INFO 12-29 05:04:06 [startup.py:96] non-default args: {'trust_remote_code': True, 'max_model_len': 8192, 'block_size': 16, 'enable_prefix_caching': True, 'gpu_memory_utilization': 0.85, 'disable_log_stats': True, 'renderer_num_workers': 1, 'num_gpu_blocks_override': 1448, 'model': 'Qwen/Qwen3-8B'}
+(MainProcess pid=71313) WARNING 12-29 05:04:06 [interface.py:1740] Unknown vLLM environment variable detected: VLLM_ATTENTION_BACKEND
+(MainProcess pid=71313) INFO 12-29 05:04:06 [model.py:800] Resolved architecture: Qwen3ForCausalLM
+(MainProcess pid=71313) INFO 12-29 05:04:06 [model.py:2479] Using max model len 8192
+(MainProcess pid=71313) INFO 12-29 05:04:07 [scheduler.py:422] Chunked prefill is enabled with max_num_batched_tokens=16384.
+(MainProcess pid=71313) INFO 12-29 05:04:07 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=71313) INFO 12-29 05:04:10 [numa_utils.py:576] Automatic NUMA binding unavailable on this host; starting unbound. Enable debug logging for the skip reason.
+(EngineCore pid=182521) INFO 12-29 05:04:10 [core.py:162] Initializing a V1 LLM engine (v0.36.0) with config: model='Qwen/Qwen3-8B', speculative_config=None, tokenizer='Qwen/Qwen3-8B', skip_tokenizer_init=False, tokenizer_mode=auto, revision=main, tokenizer_revision=main, trust_remote_code=True, dtype=torch.bfloat16, max_seq_len=8192, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=False, quantization=None, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, compact_layers=False, max_bytes=None, object_key_prefix=None, object_store='mooncake', object_store_extra_config={}), kv_cache_dtype=auto, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=Qwen/Qwen3-8B, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::short_conv', 'vllm::zaya_cca', 'vllm::zaya_single_forward_attention', 'vllm::zaya_single_forward_attend', 'vllm::zaya_ar_decode_attention', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::qwen_gdn_attention_core_fused_norm_rocm', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::nemotron_shortcut_gdp', 'vllm::nemotron_shortcut_sdsa_indexer', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::step5_csa_attention', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [16384], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': False, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'prefill_cudagraph_capture_token_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_prefill_cudagraph_capture_tokens': 512, 'decode_cudagraph_capture_request_sizes': [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 272, 288, 304, 320, 336, 352, 368, 384, 400, 416, 432, 448, 464, 480, 496, 512], 'max_decode_cudagraph_capture_requests': 512, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_mla_dual_rms_norm': None, 'fuse_rope_kvcache': None, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 512, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native']), enable_flashinfer_autotune=True, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, deepep_v2_do_expand=False, deepep_v2_do_cpu_sync=False, monokernel=False, amd_kernels=AmdKernelsConfig(enabled=True, serving_transient_gib=None, disabled_routes=[], indexer_max_ctx=0, prefill_warmup=True), moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)
+(EngineCore pid=182521) INFO 12-29 05:04:10 [parallel_state.py:2022] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_83357a925179491285ccadd6c0247e40 backend=nccl
+(EngineCore pid=182521) INFO 12-29 05:04:10 [parallel_state.py:2510] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank N/A, EPLB rank N/A
+(EngineCore pid=182521) WARNING 12-29 05:04:10 [flashinfer.py:151] FlashInfer's precompiled kernels are missing or do not match flashinfer-python 0.7.6.post1 (flashinfer-cubin not installed, flashinfer-jit-cache not installed). FlashInfer then downloads and compiles kernels at startup, which can take several minutes, or fails to import mismatched ones. Run `vllm download-kernels` in this Python environment to install them.
+(EngineCore pid=182521) INFO 12-29 05:04:11 [cuda.py:240] NVIDIA Confidential Computing not detected via NVML
+(EngineCore pid=182521) INFO 12-29 05:04:11 [model_runner.py:432] Loading model from scratch...
+(EngineCore pid=182521) INFO 12-29 05:04:28 [flash_attn.py:1292] Using FlashAttention version 2
+(EngineCore pid=182521) INFO 12-29 05:04:30 [base_loader.py:150] Initializing model took 19.158712 seconds
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1136] Filesystem type for checkpoints: NFS. Checkpoint size: 15.26 GiB. Available RAM: 947.15 GiB.
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1097] Prefetching checkpoint files into page cache started (in background, num_threads=8, block_size=16777216 bytes)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1069] Prefetching checkpoint files: 10% (1/5)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1069] Prefetching checkpoint files: 20% (2/5)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1069] Prefetching checkpoint files: 30% (3/5)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1069] Prefetching checkpoint files: 40% (4/5)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1069] Prefetching checkpoint files: 50% (5/5)
+(EngineCore pid=182521) INFO 12-29 05:04:31 [weight_utils.py:1092] Prefetching checkpoint files into page cache finished in 0.97s
+(EngineCore pid=182521) INFO 12-29 05:04:33 [default_loader.py:581] Loading weights took 2.55 seconds
+(EngineCore pid=182521) INFO 12-29 05:04:33 [utils.py:486] Backends selected for Qwen3ForCausalLM (Qwen/Qwen3-8B):
+(EngineCore pid=182521) INFO 12-29 05:04:33 [utils.py:486]   layer     | count | backend                  | modules
+(EngineCore pid=182521) INFO 12-29 05:04:33 [utils.py:486]   attention |    36 | FLASH_ATTN               | model.layers.[0-35].self_attn.attn
+(EngineCore pid=182521) INFO 12-29 05:04:33 [utils.py:486]   linear    |   146 | unquantized [w=bfloat16] | model.embed_tokens, model.layers.[0-35].self_attn.{qkv_proj,o_proj}, model.layers.[0-35].mlp.{gate_up_proj,down_proj}, lm_head
+(EngineCore pid=182521) INFO 12-29 05:04:33 [model_runner.py:472] Model loading took 15.27 GiB memory and 22.199038 seconds
+(EngineCore pid=182521) INFO 12-29 05:04:34 [topk_topp_sampler.py:102] FlashInfer top-p/top-k sampling disabled via VLLM_USE_FLASHINFER_SAMPLER=0.
+(EngineCore pid=182521) INFO 12-29 05:04:34 [torch_utils.py:302] Reducing Torch threads from 6 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=182521) INFO 12-29 05:04:34 [utils.py:496] Using LBNHC KV cache layout.
+(EngineCore pid=182521) INFO 12-29 05:05:20 [caching.py:357] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=37
+(EngineCore pid=182521) INFO 12-29 05:05:21 [decorators.py:322] [backbone] Directly load AOT compilation from path /home/users/san53/.cache/vllm/torch_compile_cache/torch_aot_compile/dcff71069fe6a1a48d0dbd6536dd4f350f2ce98e7a91c55f0e571f71777f59c3/rank_0_0/model
+(EngineCore pid=182521) INFO 12-29 05:05:21 [monitor.py:72] [backbone] torch.compile took 2.57 s in total
+(EngineCore pid=182521) INFO 12-29 05:05:21 [monitor.py:101] [backbone] Initial profiling/warmup run took 0.30 s
+(EngineCore pid=182521) INFO 12-29 05:05:28 [model_runner.py:1295] Graph capturing finished in 3 secs, took 0.36 GiB
+(EngineCore pid=182521) INFO 12-29 05:05:28 [gpu_worker.py:905] Available KV cache memory: 62.86 GiB
+(EngineCore pid=182521) INFO 12-29 05:05:28 [gpu_worker.py:919] CUDA graph memory profiling is enabled (default since v0.21.0). The current --gpu-memory-utilization=0.8500 is equivalent to --gpu-memory-utilization=0.8453 without CUDA graph memory profiling. To maintain the same effective KV cache size as before, increase --gpu-memory-utilization to 0.8547. To disable, set VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0.
+(EngineCore pid=182521) INFO 12-29 05:05:28 [kv_cache_planning.py:1363] Overriding num_gpu_blocks=28609 with num_gpu_blocks_override=1448
+(EngineCore pid=182521) INFO 12-29 05:05:28 [kv_cache_utils.py:1200] GPU KV cache size: 23,168 tokens, Maximum concurrency for 8,192 tokens per request: 2.83x
+(EngineCore pid=182521) INFO 12-29 05:05:28 [kernel_warmup.py:298] JIT kernel warmup starting.
+(EngineCore pid=182521) INFO 12-29 05:05:28 [kernel_warmup.py:308] JIT kernel warmup finished in 0.02s.
+(EngineCore pid=182521) INFO 12-29 05:05:29 [kernel_warmup.py:670] Using FlashInfer managed autotune cache (root=flashinfer default). Pass --disable-flashinfer-autotune to skip autotuning.
+(EngineCore pid=182521) INFO 12-29 05:05:32 [kernel_warmup.py:555] Running FlashInfer autotune with 16384 tokens and token buckets (1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 8192, 16384).
+(EngineCore pid=182521) INFO 12-29 05:05:38 [model_runner.py:1295] Graph capturing finished in 5 secs, took 0.21 GiB
+(EngineCore pid=182521) INFO 12-29 05:05:38 [gpu_worker.py:1214] CUDA graph pool memory: 0.21 GiB (actual), 0.45 GiB (estimated), difference: 0.23 GiB (110.1%).
+(EngineCore pid=182521) INFO 12-29 05:05:38 [gpu_worker.py:1277] Free memory on device (94.19/94.97 GiB) on startup. Desired GPU memory utilization is (0.85, 80.72 GiB). Actual usage is 16.0 GiB for consumed memory (weights + non-torch), 1.86 GiB for peak activation, and 0.21 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=67113145140` (62.5 GiB) to fit into requested memory, or `--kv-cache-memory=81568997376` (75.97 GiB) to fully utilize gpu memory. Current kv cache memory in use is 62.86 GiB.
+(EngineCore pid=182521) INFO 12-29 05:05:39 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=182521) INFO 12-29 05:05:40 [core.py:433] init engine (profile, create kv cache, warmup model) took 66.13 s (compilation: 2.57 s)
+(EngineCore pid=182521) INFO 12-29 05:05:40 [kernel.py:707] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['triton', 'native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(MainProcess pid=71313) INFO 12-29 05:05:40 [hf.py:772] Detected the chat template content format to be 'string'. You can set `--chat-template-content-format` to override this.
+[Exp3 wl=changing_popularity seed=42] Running A_no_cache (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:05:40 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=296.7s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.52 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2538061 | out_toks=10649 | F1=0.277 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=changing_popularity seed=42] Running B_prefix_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:12:15 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=192.2s | E=0.0J | E/corr=0.0J | p95=0.77s | rps=2.34 | opt=0.0ms | hr=0.0% | p_miss=171 | uncached_toks=926625 | out_toks=10426 | F1=0.276 | false_hit=0.0% | cal_PR=1.20
+[Exp3 wl=changing_popularity seed=42] Running D_semantic_lru (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:16:32 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=148.3s | E=0.0J | E/corr=0.0J | p95=0.92s | rps=3.03 | opt=1.3ms | hr=39.6% | p_miss=136 | uncached_toks=736177 | out_toks=5884 | F1=0.273 | false_hit=0.0% | cal_PR=1.54
+[Exp3 wl=changing_popularity seed=42] Running E_semantic_lfu (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:20:27 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=99.3s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=4.53 | opt=2.4ms | hr=47.3% | p_miss=93 | uncached_toks=493664 | out_toks=5298 | F1=0.269 | false_hit=0.0% | cal_PR=1.71
+[Exp3 wl=changing_popularity seed=42] Running F_static_concentration (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:22:56 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=93.1s | E=0.0J | E/corr=0.0J | p95=0.65s | rps=4.83 | opt=5.0ms | hr=47.8% | p_miss=86 | uncached_toks=445648 | out_toks=5024 | F1=0.270 | false_hit=0.0% | cal_PR=1.51
+[Exp3 wl=changing_popularity seed=42] Running G_direct_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:25:19 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=96.4s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.67 | opt=274.1ms | hr=48.7% | p_miss=93 | uncached_toks=498512 | out_toks=5010 | F1=0.284 | false_hit=0.0% | cal_PR=1.57
+[Exp3 wl=changing_popularity seed=42] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:27:42 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=98.7s | E=0.0J | E/corr=0.0J | p95=0.67s | rps=4.56 | opt=41.6ms | hr=45.3% | p_miss=86 | uncached_toks=459863 | out_toks=5383 | F1=0.283 | false_hit=0.0% | cal_PR=1.64
+[Exp3 wl=changing_popularity seed=42] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:30:08 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=95.1s | E=0.0J | E/corr=0.0J | p95=0.67s | rps=4.73 | opt=31.4ms | hr=48.4% | p_miss=92 | uncached_toks=482923 | out_toks=4969 | F1=0.286 | false_hit=0.0% | cal_PR=1.60
+[Exp3 wl=changing_popularity seed=43] Running A_no_cache (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:32:32 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=294.9s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.53 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2525659 | out_toks=10421 | F1=0.235 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=changing_popularity seed=43] Running B_prefix_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:39:08 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=196.8s | E=0.0J | E/corr=0.0J | p95=0.79s | rps=2.29 | opt=0.0ms | hr=0.0% | p_miss=185 | uncached_toks=1003903 | out_toks=10321 | F1=0.237 | false_hit=0.0% | cal_PR=0.92
+[Exp3 wl=changing_popularity seed=43] Running D_semantic_lru (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:43:30 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=140.3s | E=0.0J | E/corr=0.0J | p95=0.78s | rps=3.21 | opt=1.5ms | hr=33.3% | p_miss=153 | uncached_toks=829226 | out_toks=6760 | F1=0.233 | false_hit=0.0% | cal_PR=1.15
+[Exp3 wl=changing_popularity seed=43] Running E_semantic_lfu (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:46:42 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=108.1s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.16 | opt=2.6ms | hr=41.8% | p_miss=98 | uncached_toks=523515 | out_toks=5801 | F1=0.234 | false_hit=0.0% | cal_PR=1.16
+[Exp3 wl=changing_popularity seed=43] Running F_static_concentration (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:49:14 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.9s | E=0.0J | E/corr=0.0J | p95=0.68s | rps=3.99 | opt=5.8ms | hr=39.8% | p_miss=103 | uncached_toks=550121 | out_toks=6023 | F1=0.228 | false_hit=0.0% | cal_PR=0.94
+[Exp3 wl=changing_popularity seed=43] Running G_direct_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:51:51 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=114.4s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=3.94 | opt=21.0ms | hr=39.8% | p_miss=104 | uncached_toks=552538 | out_toks=6140 | F1=0.237 | false_hit=0.0% | cal_PR=1.42
+[Exp3 wl=changing_popularity seed=43] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:54:28 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.2s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=4.05 | opt=38.0ms | hr=39.6% | p_miss=95 | uncached_toks=513175 | out_toks=6089 | F1=0.236 | false_hit=0.0% | cal_PR=1.33
+[Exp3 wl=changing_popularity seed=43] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:57:01 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.9s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=4.02 | opt=37.4ms | hr=39.6% | p_miss=95 | uncached_toks=510267 | out_toks=6154 | F1=0.240 | false_hit=0.0% | cal_PR=1.12
+[Exp3 wl=changing_popularity seed=44] Running A_no_cache (vllm)...
+(EngineCore pid=182521) INFO 12-29 05:59:35 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=298.3s | E=0.0J | E/corr=0.0J | p95=0.90s | rps=1.51 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2527863 | out_toks=10700 | F1=0.294 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=changing_popularity seed=44] Running B_prefix_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:06:12 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=189.1s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=2.38 | opt=0.0ms | hr=0.0% | p_miss=156 | uncached_toks=855529 | out_toks=10493 | F1=0.296 | false_hit=0.0% | cal_PR=1.36
+[Exp3 wl=changing_popularity seed=44] Running D_semantic_lru (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:10:27 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=132.8s | E=0.0J | E/corr=0.0J | p95=0.75s | rps=3.39 | opt=1.6ms | hr=35.3% | p_miss=138 | uncached_toks=744797 | out_toks=6619 | F1=0.296 | false_hit=0.0% | cal_PR=1.31
+[Exp3 wl=changing_popularity seed=44] Running E_semantic_lfu (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:13:32 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=98.4s | E=0.0J | E/corr=0.0J | p95=0.67s | rps=4.58 | opt=2.7ms | hr=48.0% | p_miss=87 | uncached_toks=469262 | out_toks=5317 | F1=0.300 | false_hit=0.0% | cal_PR=1.67
+[Exp3 wl=changing_popularity seed=44] Running F_static_concentration (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:15:50 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=98.4s | E=0.0J | E/corr=0.0J | p95=0.68s | rps=4.58 | opt=5.5ms | hr=46.7% | p_miss=94 | uncached_toks=495910 | out_toks=5177 | F1=0.293 | false_hit=0.0% | cal_PR=1.61
+[Exp3 wl=changing_popularity seed=44] Running G_direct_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:18:09 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=102.7s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=4.38 | opt=19.8ms | hr=46.4% | p_miss=89 | uncached_toks=486379 | out_toks=5576 | F1=0.300 | false_hit=0.0% | cal_PR=1.24
+[Exp3 wl=changing_popularity seed=44] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:20:37 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=105.1s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.28 | opt=36.0ms | hr=45.6% | p_miss=94 | uncached_toks=512673 | out_toks=5627 | F1=0.291 | false_hit=0.0% | cal_PR=1.45
+[Exp3 wl=changing_popularity seed=44] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:23:07 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=105.9s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=4.25 | opt=32.2ms | hr=45.8% | p_miss=95 | uncached_toks=516173 | out_toks=5684 | F1=0.293 | false_hit=0.0% | cal_PR=1.34
+[Exp3 wl=changing_popularity seed=45] Running A_no_cache (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:25:38 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=300.7s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.50 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2535672 | out_toks=10847 | F1=0.253 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=changing_popularity seed=45] Running B_prefix_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:32:18 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=191.8s | E=0.0J | E/corr=0.0J | p95=0.77s | rps=2.35 | opt=0.0ms | hr=0.0% | p_miss=155 | uncached_toks=832168 | out_toks=10794 | F1=0.252 | false_hit=0.0% | cal_PR=1.08
+[Exp3 wl=changing_popularity seed=45] Running D_semantic_lru (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:36:38 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=129.9s | E=0.0J | E/corr=0.0J | p95=0.74s | rps=3.46 | opt=1.5ms | hr=33.8% | p_miss=127 | uncached_toks=688472 | out_toks=6654 | F1=0.250 | false_hit=0.0% | cal_PR=1.13
+[Exp3 wl=changing_popularity seed=45] Running E_semantic_lfu (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:39:37 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=107.3s | E=0.0J | E/corr=0.0J | p95=0.70s | rps=4.19 | opt=2.6ms | hr=43.8% | p_miss=106 | uncached_toks=569835 | out_toks=5488 | F1=0.267 | false_hit=0.0% | cal_PR=1.34
+[Exp3 wl=changing_popularity seed=45] Running F_static_concentration (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:42:08 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=109.6s | E=0.0J | E/corr=0.0J | p95=0.67s | rps=4.11 | opt=5.8ms | hr=39.3% | p_miss=91 | uncached_toks=497402 | out_toks=6042 | F1=0.256 | false_hit=0.0% | cal_PR=1.10
+[Exp3 wl=changing_popularity seed=45] Running G_direct_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:44:40 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.0s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.05 | opt=21.7ms | hr=40.9% | p_miss=103 | uncached_toks=554284 | out_toks=5851 | F1=0.254 | false_hit=0.0% | cal_PR=1.34
+[Exp3 wl=changing_popularity seed=45] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:47:18 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=101.6s | E=0.0J | E/corr=0.0J | p95=0.67s | rps=4.43 | opt=37.1ms | hr=43.8% | p_miss=92 | uncached_toks=496347 | out_toks=5409 | F1=0.251 | false_hit=0.0% | cal_PR=1.26
+[Exp3 wl=changing_popularity seed=45] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:49:46 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=104.1s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=4.32 | opt=34.3ms | hr=42.7% | p_miss=92 | uncached_toks=497094 | out_toks=5618 | F1=0.255 | false_hit=0.0% | cal_PR=1.22
+[Exp3 wl=changing_popularity seed=46] Running A_no_cache (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:52:15 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=298.9s | E=0.0J | E/corr=0.0J | p95=0.88s | rps=1.51 | opt=0.0ms | hr=0.0% | p_miss=450 | uncached_toks=2536844 | out_toks=10659 | F1=0.255 | false_hit=0.0% | cal_PR=1.00
+[Exp3 wl=changing_popularity seed=46] Running B_prefix_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 06:58:52 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=194.2s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=2.32 | opt=0.0ms | hr=0.0% | p_miss=169 | uncached_toks=925004 | out_toks=10484 | F1=0.259 | false_hit=0.0% | cal_PR=0.97
+[Exp3 wl=changing_popularity seed=46] Running D_semantic_lru (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:03:10 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=135.5s | E=0.0J | E/corr=0.0J | p95=0.76s | rps=3.32 | opt=1.5ms | hr=33.8% | p_miss=141 | uncached_toks=761280 | out_toks=6741 | F1=0.255 | false_hit=0.0% | cal_PR=1.09
+[Exp3 wl=changing_popularity seed=46] Running E_semantic_lfu (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:06:16 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=112.0s | E=0.0J | E/corr=0.0J | p95=0.72s | rps=4.02 | opt=2.8ms | hr=42.9% | p_miss=117 | uncached_toks=628698 | out_toks=5557 | F1=0.252 | false_hit=0.0% | cal_PR=1.16
+[Exp3 wl=changing_popularity seed=46] Running F_static_concentration (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:08:48 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=104.1s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.32 | opt=5.6ms | hr=43.3% | p_miss=99 | uncached_toks=533904 | out_toks=5387 | F1=0.251 | false_hit=0.0% | cal_PR=0.93
+[Exp3 wl=changing_popularity seed=46] Running G_direct_only (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:11:13 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=102.6s | E=0.0J | E/corr=0.0J | p95=0.66s | rps=4.38 | opt=20.4ms | hr=43.6% | p_miss=95 | uncached_toks=506772 | out_toks=5434 | F1=0.248 | false_hit=0.0% | cal_PR=0.84
+[Exp3 wl=changing_popularity seed=46] Running H_raw_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:13:34 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.6s | E=0.0J | E/corr=0.0J | p95=0.69s | rps=4.03 | opt=36.9ms | hr=43.1% | p_miss=108 | uncached_toks=582216 | out_toks=5771 | F1=0.249 | false_hit=0.0% | cal_PR=0.86
+[Exp3 wl=changing_popularity seed=46] Running I_coordinated_counterfactual (vllm)...
+(EngineCore pid=182521) INFO 12-29 07:16:04 [block_pool.py:933] Successfully reset prefix cache
+  -> wall=111.8s | E=0.0J | E/corr=0.0J | p95=0.71s | rps=4.03 | opt=31.7ms | hr=42.2% | p_miss=108 | uncached_toks=580237 | out_toks=5789 | F1=0.246 | false_hit=0.0% | cal_PR=0.97
+
+=== Experiment 3 Summary ===
+                              eval_wall_sec  energy_joules  semantic_hit_rate_pct  prefix_misses  uncached_input_tokens  mean_f1  false_cache_reuse_rate_pct
+config_id                                                                                                                                                   
+A_no_cache                           297.91            0.0                   0.00          450.0              2532819.8     0.26                         0.0
+B_prefix_only                        192.80            0.0                   0.00          167.2               908645.8     0.26                         0.0
+D_semantic_lru                       137.39            0.0                  35.16          139.0               751990.4     0.26                         0.0
+E_semantic_lfu                       105.01            0.0                  44.76          100.2               536994.8     0.26                         0.0
+F_static_concentration               103.61            0.0                  43.38           94.6               504597.0     0.26                         0.0
+G_direct_only                        105.40            0.0                  43.87           96.8               519697.0     0.26                         0.0
+H_raw_counterfactual                 105.64            0.0                  43.47           95.0               512854.8     0.26                         0.0
+I_coordinated_counterfactual         105.75            0.0                  43.73           96.4               517338.8     0.26                         0.0
+(MainProcess pid=71313) INFO 12-29 07:18:35 [utils.py:753] [shutdown] Process manager: send sigterm to process EngineCore
+(EngineCore pid=182521) INFO 12-29 07:18:35 [core.py:1752] [shutdown] EngineCore: trigger received signal=SIGTERM
+(EngineCore pid=182521) INFO 12-29 07:18:35 [core.py:1982] [shutdown] EngineCore: start mode=abort timeout=0s
+(EngineCore pid=182521) INFO 12-29 07:18:35 [core.py:2015] [shutdown] EngineCore: request processing complete; starting resource teardown
+(EngineCore pid=182521) INFO 12-29 07:18:35 [core.py:1800] [shutdown] EngineCore: exiting busy loop
+=== v3_bw_8b (Qwen/Qwen3-8B) completed cleanly ===

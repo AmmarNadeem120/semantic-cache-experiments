@@ -1,0 +1,151 @@
+/usr/project/xtmp/san53/venv_nano/lib/python3.12/site-packages/torch/cuda/__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 12620.16it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+/usr/project/xtmp/san53/venv_nano/lib/python3.12/site-packages/torch/cuda/__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Process EngineCore:
+Traceback (most recent call last):
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core.py", line 1815, in run_engine_core
+    raise e
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core.py", line 1782, in run_engine_core
+    engine_core = EngineCoreProc(*args, engine_index=dp_rank, **kwargs)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core.py", line 1445, in __init__
+    super().__init__(
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core.py", line 173, in __init__
+    self.model_executor = executor_class(vllm_config)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/executor/abstract.py", line 123, in __init__
+    self._init_executor()
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/executor/uniproc_executor.py", line 65, in _init_executor
+    self.driver_worker.load_model()
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/worker/gpu_worker.py", line 648, in load_model
+    self.model_runner.load_model(
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/worker/gpu/model_runner.py", line 436, in load_model
+    self.model = model or model_loader.load_model(
+                          ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/model_loader/base_loader.py", line 144, in load_model
+    model = self.create_model(
+            ^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/model_loader/base_loader.py", line 109, in create_model
+    model = initialize_model(
+            ^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/model_loader/utils.py", line 108, in initialize_model
+    model = model_class(vllm_config=vllm_config, prefix=prefix)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/model.py", line 1238, in __init__
+    super().__init__(vllm_config=vllm_config, prefix=prefix)
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/models/pixtral.py", line 662, in __init__
+    self.language_model = init_vllm_registered_model(
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/models/utils.py", line 733, in init_vllm_registered_model
+    return initialize_model(
+           ^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/model_loader/utils.py", line 108, in initialize_model
+    model = model_class(vllm_config=vllm_config, prefix=prefix)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/model.py", line 1055, in __init__
+    self.model = MistralLarge5Model(
+                 ^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/compilation/decorators.py", line 407, in __init__
+    old_init(self, *args, **kwargs)
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/model.py", line 735, in __init__
+    self.start_layer, self.end_layer, self.layers = make_layers(
+                                                    ^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/models/utils.py", line 1033, in make_layers
+    + get_offloader().wrap_modules(
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/offloader/base.py", line 120, in wrap_modules
+    return list(modules_generator)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/models/utils.py", line 1034, in <genexpr>
+    layer_fn(prefix=f"{prefix}.{idx}") for idx in range(start_layer, end_layer)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/model.py", line 737, in <lambda>
+    lambda prefix: MistralLarge5DecoderLayer(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/model.py", line 345, in __init__
+    self.mlp = MistralLatentMoE(
+               ^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/moe.py", line 352, in __init__
+    self.experts = FusedMoEFactory(
+                   ^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/layers/fused_moe/layer.py", line 456, in FusedMoEFactory
+    routed_experts = routed_experts_cls(
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/layers/fused_moe/routed_experts.py", line 172, in __init__
+    self.quant_method = self._get_quant_method(
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/moe.py", line 273, in _get_quant_method
+    return super()._get_quant_method(prefix, quant_config, moe_config)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/layers/fused_moe/routed_experts.py", line 286, in _get_quant_method
+    quant_method = resolve_quant_method(quant_config, self, prefix)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/layers/quantization/base_config.py", line 380, in resolve_quant_method
+    base_quant_method = quant_config.get_quant_method(layer, prefix)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/mxfp4_routed_experts.py", line 506, in get_quant_method
+    return MistralMxfp4Mxfp8BF16MoEMethod(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/mxfp4_routed_experts.py", line 184, in __init__
+    raise NotImplementedError(f"ML5 MXFP4 CuTe experts: {reason}")
+NotImplementedError: ML5 MXFP4 CuTe experts: kernel does not support current device cuda
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1498, in <module>
+    main()
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1408, in main
+    backend = VLLMBackend(
+              ^^^^^^^^^^^^
+  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1033, in __init__
+    self.llm = LLM(**llm_kwargs)
+               ^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/entrypoints/llm.py", line 369, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/llm_engine.py", line 209, in from_engine_args
+    return cls(
+           ^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/llm_engine.py", line 134, in __init__
+    self.engine_core = EngineCoreClient.make_client(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core_client.py", line 144, in make_client
+    return SyncMPClient(
+           ^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/tracing/otel.py", line 172, in sync_wrapper
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core_client.py", line 1023, in __init__
+    super().__init__(
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/core_client.py", line 745, in __init__
+    with launch_core_engines(
+         ^^^^^^^^^^^^^^^^^^^^
+  File "/home/users/san53/.local/share/uv/python/cpython-3.12.13-linux-x86_64-gnu/lib/python3.12/contextlib.py", line 144, in __exit__
+    next(self.gen)
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/utils.py", line 1427, in launch_core_engines
+    wait_for_engine_startup(
+  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/utils.py", line 1511, in wait_for_engine_startup
+    raise RuntimeError(
+RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}
