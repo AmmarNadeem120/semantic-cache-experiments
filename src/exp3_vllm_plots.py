@@ -98,7 +98,7 @@ def plot_architecture_diagram(fig_dir: Path) -> Path:
 
     # Bottom control plane (Version C)
     box(6.14, 0.38, 2.94, 1.42, "Damped Physics Calibrator", "End-to-end wall latency L:\nWarm KV hit -> R_obs\nCold KV miss -> P_obs = L - R\nRunning mean -> alpha >= 0.05", "#fef9c3", "#a16207", "#854d0e")
-    box(0.16, 0.38, 5.02, 1.42, "CoordCache Controller (Counterfactual Replay)", "Zero-copy ring buffer W + Numba JIT downstream LRU replay\nEvaluates V(x) = V_direct(x) + V_indirect(x) in O(W log B + kW)\nGuards: recurring gate + hysteresis gamma * mean(P) * sqrt(W / 32B)", "#ecfdf5", "#15803d", "#166534")
+    box(0.16, 0.38, 5.02, 1.42, "ShadowCache Controller (Counterfactual Replay)", "Zero-copy ring buffer W + Numba JIT downstream LRU replay\nEvaluates V(x) = V_direct(x) + V_indirect(x) in O(W log B + kW)\nGuards: recurring gate + hysteresis gamma * mean(P) * sqrt(W / 32B)", "#ecfdf5", "#15803d", "#166534")
 
     # Arrows: data path
     arrow(2.00, 3.18, 2.44, 3.18)
@@ -226,7 +226,7 @@ def plot_exp3d_dual_family_blackwell(v4_dir: Path, v5_dir: Path, fig_dir: Path) 
     axes[2].set_ylim(-15.0, 23.2)
     axes[2].legend(loc="lower right", frameon=True)
 
-    fig.suptitle("Dual-Family Single-GPU Blackwell Scaling (Qwen3 1.7B-8B + Mistral 7B-24B, CoordCache)", y=1.02, fontweight="bold", fontsize=11.0)
+    fig.suptitle("Dual-Family Single-GPU Blackwell Scaling (Qwen3 1.7B-8B + Mistral 7B-24B, ShadowCache)", y=1.02, fontweight="bold", fontsize=11.0)
     fig.tight_layout()
     out = fig_dir / "exp3d_vllm_multimodel.png"
     fig.savefig(out, bbox_inches="tight")
@@ -249,7 +249,7 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
         ("J_doc_lfu", "Document-LFU", "#d97706"),
         ("F_static_concentration", "Static Conc.", "#8d5b4c"),
         ("G_direct_only", "Direct-Only", "#457b9d"),
-        ("I_coordinated_counterfactual", "CoordCache (Ours)", "#081c15"),
+        ("I_coordinated_counterfactual", "ShadowCache (Ours)", "#081c15"),
     ]
     x = np.arange(len(cases))
     w = 0.16
@@ -273,7 +273,7 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
     axes[0].set_xticklabels([c[0] for c in cases], fontsize=7.8)
     axes[0].set_ylabel("Real NVML GPU Energy (kJ, lower = better)")
     axes[0].set_ylim(0, 240)
-    axes[0].set_title("(a) High-P/R Blackwell Real GPU Energy (n=12 Seeds)\n(CoordCache Cuts Up to -16.9% Joules at -18 pp Lower HR)")
+    axes[0].set_title("(a) High-P/R Blackwell Real GPU Energy (n=12 Seeds)\n(ShadowCache Cuts Up to -16.9% Joules at -18 pp Lower HR)")
     axes[0].legend(loc="upper left", ncol=2, frameon=True, fontsize=7.4)
 
     dfc = _load_concat(list(v5_dir.glob("concurrent_bw_s*/exp3_concurrent_vllm_server_predictable_sequences.csv")))
@@ -282,8 +282,8 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
         ("J_doc_lfu", "Document-LFU", "#d97706"),
         ("F_static_concentration", "Static Conc.", "#8d5b4c"),
         ("G_direct_only", "Direct-Only (T=1)", "#457b9d"),
-        ("I_coordinated_async", "CoordCache Async (T=5)", "#1b998b"),
-        ("I_coordinated_sync", "CoordCache (Ours, T=1)", "#081c15"),
+        ("I_coordinated_async", "ShadowCache Async (T=5)", "#1b998b"),
+        ("I_coordinated_sync", "ShadowCache (Ours, T=1)", "#081c15"),
     ]
     xc = np.arange(2)
     wc = 0.13
@@ -309,7 +309,7 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
     ], fontsize=8.0)
     axes[1].set_ylabel("P95 End-to-End Request Latency (s)")
     axes[1].set_ylim(0, 4.55)
-    axes[1].set_title("(b) Multi-User vllm serve Continuous Batching (Blackwell, n=10)\n(Cyclic Sequences; CoordCache Beats All Baselines, Prometheus)")
+    axes[1].set_title("(b) Multi-User vllm serve Continuous Batching (Blackwell, n=10)\n(Cyclic Sequences; ShadowCache Beats All Baselines, Prometheus)")
     axes[1].legend(loc="upper left", ncol=2, frameon=True, fontsize=7.3)
 
     fig.tight_layout()
@@ -329,7 +329,7 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
     ax2 = ax1.twinx()
     for cid, lbl, col, mk in [
         ("E_semantic_lfu", "Semantic LFU (Energy)", "#c0392b", "s"),
-        ("I_coordinated_counterfactual", "CoordCache (Energy)", "#081c15", "o"),
+        ("I_coordinated_counterfactual", "ShadowCache (Energy)", "#081c15", "o"),
     ]:
         sub = dft[dft["config_id"] == cid]
         em = [sub[sub["sim_threshold"] == t]["energy_joules"].mean() / 1000.0 for t in taus]
@@ -355,7 +355,7 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
         ("F_static_concentration", "Static\nConc."),
         ("G_direct_only", "Direct-\nOnly"),
         ("H_raw_counterfactual", "Unreg.\nReplay"),
-        ("I_coordinated_counterfactual", "CoordCache\n(Ours)"),
+        ("I_coordinated_counterfactual", "ShadowCache\n(Ours)"),
     ]
     xb = np.arange(len(cfgs))
     wb = 0.34
