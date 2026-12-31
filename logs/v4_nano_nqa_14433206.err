@@ -1,41 +1,0 @@
-Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-/usr/project/xtmp/san53/venv_nano/lib/python3.12/site-packages/torch/cuda/__init__.py:68: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
-  import pynvml  # type: ignore[import]
-Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 11229.88it/s]
-Parse safetensors files:   0%|          | 0/4 [00:00<?, ?it/s]Parse safetensors files:  25%|██▌       | 1/4 [00:00<00:00,  3.39it/s]Parse safetensors files:  50%|█████     | 2/4 [00:00<00:01,  1.89it/s]Parse safetensors files: 100%|██████████| 4/4 [00:01<00:00,  3.95it/s]
-Parse safetensors files:   0%|          | 0/4 [00:00<?, ?it/s]Parse safetensors files:  25%|██▌       | 1/4 [00:00<00:00,  6.43it/s]Parse safetensors files:  50%|█████     | 2/4 [00:00<00:00,  6.67it/s]Parse safetensors files: 100%|██████████| 4/4 [00:00<00:00,  4.67it/s]Parse safetensors files: 100%|██████████| 4/4 [00:00<00:00,  4.96it/s]
-Parse safetensors files:   0%|          | 0/4 [00:00<?, ?it/s]Parse safetensors files:  25%|██▌       | 1/4 [00:00<00:00,  6.53it/s]Parse safetensors files:  50%|█████     | 2/4 [00:00<00:00,  7.49it/s]Parse safetensors files:  75%|███████▌  | 3/4 [00:00<00:00,  2.97it/s]Parse safetensors files: 100%|██████████| 4/4 [00:00<00:00,  4.07it/s]Parse safetensors files: 100%|██████████| 4/4 [00:00<00:00,  4.17it/s]
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1498, in <module>
-    main()
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1408, in main
-    backend = VLLMBackend(
-              ^^^^^^^^^^^^
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_qasper.py", line 1033, in __init__
-    self.llm = LLM(**llm_kwargs)
-               ^^^^^^^^^^^^^^^^^
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/entrypoints/llm.py", line 369, in __init__
-    self.llm_engine = LLMEngine.from_engine_args(
-                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/v1/engine/llm_engine.py", line 201, in from_engine_args
-    vllm_config = engine_args.create_engine_config(usage_context)
-                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/engine/arg_utils.py", line 2995, in create_engine_config
-    config = VllmConfig(
-             ^^^^^^^^^^^
-  File "/usr/project/xtmp/san53/venv_nano/lib/python3.12/site-packages/pydantic/_internal/_dataclasses.py", line 121, in __init__
-    s.__pydantic_validator__.validate_python(ArgsKwargs(args, kwargs), self_instance=s)
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/config/vllm.py", line 1842, in __post_init__
-    self.try_verify_and_update_config()
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/config/vllm.py", line 3278, in try_verify_and_update_config
-    cls.verify_and_update_config(self)
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/model_executor/models/config.py", line 2088, in verify_and_update_config
-    exclude_ml5_modules_without_fp8_scales(vllm_config)
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/fp8_scales.py", line 79, in exclude_ml5_modules_without_fp8_scales
-    tensor_names = _read_tensor_names(checkpoint)
-                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/project/xtmp/san53/Mistral5-NemoChonk-Preview/vllm/models/mistral/mistral_large5/nvidia/fp8_scales.py", line 210, in _read_tensor_names
-    raise FileNotFoundError(f"No safetensors files in {checkpoint}")
-FileNotFoundError: No safetensors files in mistralai/NemoChonk-Nano-95B-A7B-Preview

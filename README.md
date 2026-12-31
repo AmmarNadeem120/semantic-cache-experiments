@@ -57,10 +57,10 @@ py -3 -X utf8 -m src.exp3_vllm_plots
 
 ## Repository Layout
 
-- `paper/main.tex` & `paper/refs.bib` -- Complete compiled manuscript (41 verified references) and publication figures in `paper/images/`.
-- `src/models.py` -- Exact LRU prefix cache, zero-copy Numba ring-buffer kernel (`evaluate_full_ring_jit`), and $O(W\log B + kW)$ sampled kernel (`evaluate_sampled_ring_jit`).
-- `src/policies.py` -- Online simulator and 12 policies including `LFU`, `CoverCache`, `StaticConcentration`, adaptive `DocumentLFU`, `Direct-Only` (direct), `Version B` (raw), and `ShadowCache` (coordinated).
-- `src/exp3_qasper.py` / `src/exp3_concurrent_vllm.py` / `src/exp3_threshold_sensitivity.py` -- Production `vLLM` APC, live NVML Joules, Prometheus `/metrics` concurrent server, and adversarial threshold runners (plus `--backend mock` CPU smoke-test mode).
-- `src/exp4_production_trace.py` -- Large-scale non-stationary RAG trace benchmark (`D=64..128`, BurstGPT CSV loader + calibrated heavy-tailed mode).
-- `src/exp3_v5_analyze.py` & `src/exp3_vllm_plots.py` -- Paired statistical verification (`t`-test, Wilcoxon, Cohen's `d`, Student-$t$ 95% CIs, OLS silicon fits) and figure pipeline.
+- `paper/` -- Compiled manuscript (`paper/main.tex`, `paper/main.pdf`, `paper/refs.bib`), single-source publication figures in `paper/images/`, and venue-ready packages in `paper/submissions/{neurips,iclr,mlsys}/`.
+- `src/` -- Core simulator, Numba kernels (`models.py`), 12 policies (`policies.py`), CPU benchmarks (`exp1.py`, `exp2.py`, `phase2_theory.py`, `phase3_5_extended.py`, `phase5_memory_sweep.py`, `exp4_production_trace.py`), production `vLLM` GPU runners (`exp3_qasper.py`, `exp3_concurrent_vllm.py`, `exp3_threshold_sensitivity.py`), and analysis/plotting (`exp3_vllm_analyze.py`, `exp3_v5_analyze.py`, `exp3_vllm_plots.py`, `visualize.py`).
+- `results/` -- Audit-clean CPU benchmark CSVs/JSONs, `v4` and `v5` production `vLLM` GPU CSVs (`exp3_vllm_csl_v4/`, `exp3_vllm_csl_v5/`), and 20-seed `BurstGPT` v2.0 results (`exp4_burstgpt_d64/`, `exp4_burstgpt_d128/`).
+- `scripts/` -- Cluster environment setup (`setup_csl_env.sh`), Mistral pre-flight checker (`check_mistral_csl.py`), and Duke Slurm launchers/job definitions in `scripts/slurm/` (see `scripts/README.md`).
+- `notebooks/` -- Kaggle T4 notebooks for early long-context and Qasper validation.
 - `tests/test_verification.py` -- 23 regression and unit tests covering math proofs, Numba bit-for-bit parity, zero-resurrection capacity invariants, damped physics calibration, NVML parsing, and concurrent Prometheus safety.
+- `requirements.txt` -- Core CPU dependencies and optional GPU/`vLLM` extras.

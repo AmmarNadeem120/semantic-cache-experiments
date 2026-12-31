@@ -326,7 +326,7 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Analyze Duke CSL vLLM APC GPU suites.")
-    parser.add_argument("--v-dir", default="results/exp3_vllm_csl_v2", help="Result directory (v2 or v4)")
+    parser.add_argument("--v-dir", default="results/exp3_vllm_csl_v4", help="Result directory (default: v4)")
     args = parser.parse_args()
     proj = Path(__file__).resolve().parent.parent
     v_path = Path(args.v_dir)

@@ -1,3 +1,4 @@
+# Python
 __pycache__/
 *.py[cod]
 *.pyo
@@ -6,6 +7,25 @@ pytest-cache-files-*/
 .venv/
 venv/
 *.egg-info/
+
+# Runtime logs, local datasets, and scratch outputs
+logs/
+*.log
+data/
+results/figures/
+results/exp4_production_trace/
+results/tmp*/
+
+# LaTeX build artifacts
+paper/**/*.aux
+paper/**/*.bbl
+paper/**/*.blg
+paper/**/*.fdb_latexmk
+paper/**/*.fls
+paper/**/*.out
+paper/**/*.synctex.gz
+paper/**/*.toc
+
+# OS files
 .DS_Store
 Thumbs.db
-data/

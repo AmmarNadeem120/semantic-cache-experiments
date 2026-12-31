@@ -1,12 +1,0 @@
-Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights:  70%|██████▉   | 72/103 [00:00<00:00, 688.70it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 770.18it/s]
-Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 381, in <module>
-    main()
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 328, in main
-    wait_for_vllm_health(base_url)
-  File "/home/users/san53/semantic-cache-experiments/src/exp3_concurrent_vllm.py", line 276, in wait_for_vllm_health
-    raise RuntimeError(f"vLLM server at {base_url} did not become healthy within {timeout_sec}s.")
-RuntimeError: vLLM server at http://127.0.0.1:8017 did not become healthy within 240.0s.

@@ -1,0 +1,16 @@
+# Core CPU simulation, theory verification, analysis, and figure generation
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+matplotlib>=3.8
+numba>=0.59
+pytest>=8.0
+
+# Optional GPU / production vLLM evaluation (Experiment 3 and real-silicon suites):
+# torch>=2.4
+# transformers>=4.45
+# sentence-transformers>=3.0
+# datasets>=2.20
+# vllm>=0.6
+# nvidia-ml-py>=12.0
+# mistral-common>=1.5

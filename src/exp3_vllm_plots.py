@@ -391,16 +391,14 @@ def main() -> None:
     proj = Path(__file__).resolve().parent.parent
     v4_dir = Path(args.v4_dir) if Path(args.v4_dir).is_absolute() else (proj / args.v4_dir)
     v5_dir = Path(args.v5_dir) if Path(args.v5_dir).is_absolute() else (proj / args.v5_dir)
-    fig_dir = proj / "results" / "figures"
     paper_img = proj / "paper" / "images"
-    fig_dir.mkdir(parents=True, exist_ok=True)
     paper_img.mkdir(parents=True, exist_ok=True)
 
     outputs = [
-        plot_architecture_diagram(fig_dir),
-        plot_exp3d_dual_family_blackwell(v4_dir, v5_dir, fig_dir),
-        plot_exp3e_longctx_and_concurrent(v5_dir, fig_dir),
-        plot_exp3f_threshold_and_calibration(v4_dir, fig_dir),
+        plot_architecture_diagram(paper_img),
+        plot_exp3d_dual_family_blackwell(v4_dir, v5_dir, paper_img),
+        plot_exp3e_longctx_and_concurrent(v5_dir, paper_img),
+        plot_exp3f_threshold_and_calibration(v4_dir, paper_img),
     ]
     sub_img_dirs = [
         proj / "paper" / "submissions" / s / "images"
@@ -408,11 +406,10 @@ def main() -> None:
     ]
     for out in outputs:
         raw = out.read_bytes()
-        (paper_img / out.name).write_bytes(raw)
         for sd in sub_img_dirs:
             if sd.exists():
                 (sd / out.name).write_bytes(raw)
-        print("Saved & synced to paper/images and submissions:", out.name)
+        print("Saved to paper/images and synced to submissions:", out.name)
 
 
 if __name__ == "__main__":
