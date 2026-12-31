@@ -1,6 +1,6 @@
 # Beyond Hit Rate: Coordinating Semantic Response Caching and Prefix Reuse for Compute-Efficient LLM Serving
 
-Code, formal verification, simulation benchmarks, and dual-family production **vLLM** GPU validation (**1,850+ real GPU trials** across **Qwen3 1.7B--8B** and **Mistral 7B--24B** on NVIDIA RTX PRO 6000 Blackwell & RTX A5000) for **Coordinated Counterfactual Caching (Version C)**.
+Code, formal verification, simulation benchmarks, and dual-family production **vLLM** GPU validation (**1,850+ real GPU trials** across **Qwen3 1.7B--8B** and **Mistral 7B--24B** on NVIDIA RTX PRO 6000 Blackwell & RTX A5000) for **CoordCache (Coordinated Counterfactual Caching)**.
 
 > **Core Thesis:** Optimizing an upstream semantic response cache solely for hit rate is misaligned with compute-efficient LLM serving whenever a bounded downstream KV prefix cache is present. Because upstream hits filter and reshape the miss stream hitting the GPU, deliberately trading semantic hit rate to concentrate slots onto fewer documents can strictly reduce downstream KV thrashing, uncached prefill tokens, tail latency, and real GPU electricity---with **zero modifications to stock `vLLM`**.
 
@@ -16,7 +16,7 @@ Code, formal verification, simulation benchmarks, and dual-family production **v
 ### 2. Flagship Dual-Family Production `vLLM` GPU Results (NVIDIA Blackwell RTX PRO 6000, Live 20 Hz NVML Joules)
 All primary scaling models run on identical single **RTX PRO 6000 Blackwell (96 GB, 300 W)** GPUs with strict answer-capacity enforcement (zero shadow-cache resurrection), CPU-pinned `all-MiniLM-L6-v2` embeddings ($\tau=0.90$), and `0.00%` Qasper false hits. Real silicon Joules fit $E = P\cdot M_{\mathrm{prefix}} + R\cdot M_{\mathrm{llm}}$ with **$R^2 = 0.997\text{--}0.999$**.
 
-| Suite (Blackwell, `predictable_sequences`) | True $P/R$ | Energy vs. LFU | Time vs. LFU | Prefill Toks vs. LFU | P95 vs. LFU | Energy vs. Static Conc. | Energy vs. Doc-LFU | Energy vs. Ver A | Seeds |
+| Suite (Blackwell, `predictable_sequences`) | True $P/R$ | Energy vs. LFU | Time vs. LFU | Prefill Toks vs. LFU | P95 vs. LFU | Energy vs. Static Conc. | Energy vs. Doc-LFU | Energy vs. Direct-Only | Seeds |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **`Mistral-Small-24B` NarrQA 12.5k** | **11.0x** | **-16.86%** ($p=1.4\times 10^{-7}$) | **-17.64%** | **-25.48%** | **-8.10%** | **-11.52%** ($p=1.1\times 10^{-5}$) | **-19.66%** ($p=4.0\times 10^{-10}$) | **-7.16%** ($p=5.6\times 10^{-4}$) | 12/12 |
 | **`Mistral-Small-24B` NarrQA 6.7k** | **5.8x** | **-8.83%** ($p=8.0\times 10^{-4}$) | **-8.99%** | **-21.72%** | **-2.56%** | -2.47% | **-12.19%** ($p=1.4\times 10^{-5}$) | -3.51% | 10/12 |
@@ -24,8 +24,8 @@ All primary scaling models run on identical single **RTX PRO 6000 Blackwell (96 
 | **Concurrent `vllm serve` $C=4$ (`Qwen3-8B`)** | 5.3x | **-9.53%** ($p=2.8\times 10^{-4}$) | **-9.54%** | **-17.29%** | **-25.67%** ($p=1.2\times 10^{-9}$) | **-5.57%** ($p=0.0056$) | **-12.22%** ($p=2.5\times 10^{-5}$) | **-6.10%** ($p=0.011$) | 10/10 |
 | **Concurrent `vllm serve` $C=8$ (`Qwen3-8B`)** | 5.3x | **-7.86%** ($p=0.0051$) | **-7.85%** | **-11.93%** | **-24.12%** ($p=1.2\times 10^{-5}$) | -3.93% | **-9.67%** ($p=0.0022$) | -4.29% (**-12.8% P95**) | 9/10 |
 
-- **Hit-Rate Paradox on Real Silicon:** On `Mistral-Small-24B` 12.5k (`F1 = 0.67`), Version C achieves **-16.86% real GPU energy** and **-17.64% wall-clock time** while deliberately operating at an **18.3 pp lower semantic hit rate** (`34.0%` vs `52.3%`).
-- **Automatic Short-Context Boundary Protection:** On `1.2k`-token prompts where $P/R < 1$, our damped end-to-end physics calibrator detects `cal_PR = 0.38`, restores hit rate, and cuts Version C energy by **-21.4%** (beating LFU and Static Concentration).
+- **Hit-Rate Paradox on Real Silicon:** On `Mistral-Small-24B` 12.5k (`F1 = 0.67`), CoordCache achieves **-16.86% real GPU energy** and **-17.64% wall-clock time** while deliberately operating at an **18.3 pp lower semantic hit rate** (`34.0%` vs `52.3%`).
+- **Automatic Short-Context Boundary Protection:** On `1.2k`-token prompts where $P/R < 1$, our damped end-to-end physics calibrator detects `cal_PR = 0.38`, restores hit rate, and cuts CoordCache energy by **-21.4%** (beating LFU and Static Concentration).
 - **Zero-Compromise Reliability:** Adversarial near-miss sweep (`Exp 3F`) achieves **0.00% false semantic hits** across $\tau \in [0.90, 0.94]$ with preserved answer F1.
 
 ![Dual-Family Blackwell Scaling](paper/images/exp3d_vllm_multimodel.png)
@@ -33,9 +33,9 @@ All primary scaling models run on identical single **RTX PRO 6000 Blackwell (96 
 ![Flagship High-P/R Energy & Equal-Footing Concurrent Batching](paper/images/exp3e_narrativeqa_and_concurrent.png)
 
 ### 3. Simulation & Large-Scale Non-Stationary Benchmarks
-- **Matched-Window 30-Seed Benchmark ($W=1024, P/R=4$):** Version C beats LFU by **-19.10%** on `uniform` (`30/30`, $p=6.3\times 10^{-29}$) and **-12.88%** on `predictable_sequences` (`30/30`), beats CoverCache by **4.1%--25.6%** on 5/5 workloads, and beats Version A by **-6.09%** / **-4.99%** ($p \le 3.6\times 10^{-7}$). At $P/R=16$, Version C ranks **#1 on every swept workload** (up to **-27.3%** vs. LFU).
-- **Asymmetric Memory Budgets (2,400 Trials, 30 Seeds):** Version C beats LFU on **30/30 seeds across 15/16 budgets** (`28/30` on the 16th; all $p < 10^{-4}$).
-- **Real Public `BurstGPT` v2.0 Non-Stationary Traces ($D=64\text{--}128$, $B=128\text{--}256$, $k=16$ Sampled Replay, 20 Seeds):** Replaying real production `BurstGPT_without_fails_1.csv` prompt/response streams with our $O(W\log B + kW)$ splinter-aware sampled Numba kernel, Version C ranks **#1 overall at $D=64$** (beating Version A, CoverCache `-5.22%`, Document-LFU `-3.62%`, Static Concentration `-2.16%`, and LFU `-1.32%`), and at $D=128$ significantly beats LFU (`-1.48%`, $p=0.027$), CoverCache (`-4.21%`, `20/20`), Static Concentration (`-3.09%`, `18/20`), and Document-LFU (`-5.59%`, `20/20`, $p=9.3\times 10^{-7}$).
+- **Matched-Window 30-Seed Benchmark ($W=1024, P/R=4$):** CoordCache beats LFU by **-19.10%** on `uniform` (`30/30`, $p=6.3\times 10^{-29}$) and **-12.88%** on `predictable_sequences` (`30/30`), beats CoverCache by **4.1%--25.6%** on 5/5 workloads, and beats Direct-Only by **-6.09%** / **-4.99%** ($p \le 3.6\times 10^{-7}$). At $P/R=16$, CoordCache ranks **#1 on every swept workload** (up to **-27.3%** vs. LFU).
+- **Asymmetric Memory Budgets (2,400 Trials, 30 Seeds):** CoordCache beats LFU on **30/30 seeds across 15/16 budgets** (`28/30` on the 16th; all $p < 10^{-4}$).
+- **Real Public `BurstGPT` v2.0 Non-Stationary Traces ($D=64\text{--}128$, $B=128\text{--}256$, $k=16$ Sampled Replay, 20 Seeds):** Replaying real production `BurstGPT_without_fails_1.csv` prompt/response streams with our $O(W\log B + kW)$ splinter-aware sampled Numba kernel, CoordCache ranks **#1 overall at $D=64$** (beating Direct-Only, CoverCache `-5.22%`, Document-LFU `-3.62%`, Static Concentration `-2.16%`, and LFU `-1.32%`), and at $D=128$ significantly beats LFU (`-1.48%`, $p=0.027$), CoverCache (`-4.21%`, `20/20`), Static Concentration (`-3.09%`, `18/20`), and Document-LFU (`-5.59%`, `20/20`, $p=9.3\times 10^{-7}$).
 
 ## Quick Start & Reproducibility
 
@@ -59,7 +59,7 @@ py -3 -X utf8 -m src.exp3_vllm_plots
 
 - `paper/main.tex` & `paper/refs.bib` -- Complete compiled manuscript (41 verified references) and publication figures in `paper/images/`.
 - `src/models.py` -- Exact LRU prefix cache, zero-copy Numba ring-buffer kernel (`evaluate_full_ring_jit`), and $O(W\log B + kW)$ sampled kernel (`evaluate_sampled_ring_jit`).
-- `src/policies.py` -- Online simulator and 12 policies including `LFU`, `CoverCache`, `StaticConcentration`, adaptive `DocumentLFU`, `Version A` (direct), `Version B` (raw), and `Version C` (coordinated).
+- `src/policies.py` -- Online simulator and 12 policies including `LFU`, `CoverCache`, `StaticConcentration`, adaptive `DocumentLFU`, `Direct-Only` (direct), `Version B` (raw), and `CoordCache` (coordinated).
 - `src/exp3_qasper.py` / `src/exp3_concurrent_vllm.py` / `src/exp3_threshold_sensitivity.py` -- Production `vLLM` APC, live NVML Joules, Prometheus `/metrics` concurrent server, and adversarial threshold runners (plus `--backend mock` CPU smoke-test mode).
 - `src/exp4_production_trace.py` -- Large-scale non-stationary RAG trace benchmark (`D=64..128`, BurstGPT CSV loader + calibrated heavy-tailed mode).
 - `src/exp3_v5_analyze.py` & `src/exp3_vllm_plots.py` -- Paired statistical verification (`t`-test, Wilcoxon, Cohen's `d`, Student-$t$ 95% CIs, OLS silicon fits) and figure pipeline.

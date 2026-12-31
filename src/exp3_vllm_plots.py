@@ -98,7 +98,7 @@ def plot_architecture_diagram(fig_dir: Path) -> Path:
 
     # Bottom control plane (Version C)
     box(6.14, 0.38, 2.94, 1.42, "Damped Physics Calibrator", "End-to-end wall latency L:\nWarm KV hit -> R_obs\nCold KV miss -> P_obs = L - R\nRunning mean -> alpha >= 0.05", "#fef9c3", "#a16207", "#854d0e")
-    box(0.16, 0.38, 5.02, 1.42, "Coordinated Counterfactual Controller (Version C)", "Zero-copy ring buffer W + Numba JIT downstream LRU replay\nEvaluates V(x) = V_direct(x) + V_indirect(x) in O(W log B + kW)\nGuards: recurring gate + hysteresis gamma * mean(P) * sqrt(W / 32B)", "#ecfdf5", "#15803d", "#166534")
+    box(0.16, 0.38, 5.02, 1.42, "CoordCache Controller (Counterfactual Replay)", "Zero-copy ring buffer W + Numba JIT downstream LRU replay\nEvaluates V(x) = V_direct(x) + V_indirect(x) in O(W log B + kW)\nGuards: recurring gate + hysteresis gamma * mean(P) * sqrt(W / 32B)", "#ecfdf5", "#15803d", "#166534")
 
     # Arrows: data path
     arrow(2.00, 3.18, 2.44, 3.18)
@@ -178,7 +178,7 @@ def plot_exp3d_dual_family_blackwell(v4_dir: Path, v5_dir: Path, fig_dir: Path) 
     axes[1].set_xticks(x)
     axes[1].set_xticklabels(labels, fontsize=6.9)
     axes[1].set_ylabel("Uncached Prefill Tokens Saved vs. LFU (%)")
-    axes[1].set_title("(b) Prefill Token Savings vs. LFU\n(12/12 Seed Wins on All Flagship n=12 Suites)")
+    axes[1].set_title("(b) Prefill Token Savings vs. LFU\n(Cyclic Sequences; 12/12 Wins on All n=12 Suites)")
     axes[1].set_ylim(0, max(dtok_pcts) + max(dtok_cis) + 6.5)
 
     short_names = [
@@ -226,7 +226,7 @@ def plot_exp3d_dual_family_blackwell(v4_dir: Path, v5_dir: Path, fig_dir: Path) 
     axes[2].set_ylim(-15.0, 23.2)
     axes[2].legend(loc="lower right", frameon=True)
 
-    fig.suptitle("Dual-Family Single-GPU Blackwell Scaling (Qwen3 1.7B-8B + Mistral 7B-24B, Zero-Resurrection Version C)", y=1.02, fontweight="bold", fontsize=11.0)
+    fig.suptitle("Dual-Family Single-GPU Blackwell Scaling (Qwen3 1.7B-8B + Mistral 7B-24B, CoordCache)", y=1.02, fontweight="bold", fontsize=11.0)
     fig.tight_layout()
     out = fig_dir / "exp3d_vllm_multimodel.png"
     fig.savefig(out, bbox_inches="tight")
@@ -239,17 +239,17 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
     fig, axes = plt.subplots(1, 2, figsize=(14.4, 4.6))
 
     cases = [
-        ("Qwen3-8B\n12.5k Pred.\n(P/R=5.1, n=12)", list(v5_dir.glob("qwen8b_14k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
-        ("Mistral-24B\n6.7k Pred.\n(P/R=5.8, n=12)", list(v5_dir.glob("mistral24b_6k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
-        ("Mistral-24B\n12.5k Unif.\n(P/R=11.0, n=12)", list(v5_dir.glob("mistral24b_14k_s*/exp3_narrativeqa_vllm_uniform.csv"))),
-        ("Mistral-24B\n12.5k Pred.\n(P/R=11.0, n=12)", list(v5_dir.glob("mistral24b_14k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
+        ("Qwen3-8B\n12.5k Cyclic\n(P/R=5.1, n=12)", list(v5_dir.glob("qwen8b_14k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
+        ("Mistral-24B\n6.7k Cyclic\n(P/R=5.8, n=12)", list(v5_dir.glob("mistral24b_6k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
+        ("Mistral-24B\n12.5k Uniform\n(P/R=11.0, n=12)", list(v5_dir.glob("mistral24b_14k_s*/exp3_narrativeqa_vllm_uniform.csv"))),
+        ("Mistral-24B\n12.5k Cyclic\n(P/R=11.0, n=12)", list(v5_dir.glob("mistral24b_14k_s*/exp3_narrativeqa_vllm_predictable_sequences.csv"))),
     ]
     cfgs = [
         ("E_semantic_lfu", "Semantic LFU", "#c0392b"),
         ("J_doc_lfu", "Document-LFU", "#d97706"),
         ("F_static_concentration", "Static Conc.", "#8d5b4c"),
-        ("G_direct_only", "Ver A (Direct)", "#457b9d"),
-        ("I_coordinated_counterfactual", "Ver C (Ours)", "#081c15"),
+        ("G_direct_only", "Direct-Only", "#457b9d"),
+        ("I_coordinated_counterfactual", "CoordCache (Ours)", "#081c15"),
     ]
     x = np.arange(len(cases))
     w = 0.16
@@ -273,7 +273,7 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
     axes[0].set_xticklabels([c[0] for c in cases], fontsize=7.8)
     axes[0].set_ylabel("Real NVML GPU Energy (kJ, lower = better)")
     axes[0].set_ylim(0, 240)
-    axes[0].set_title("(a) Flagship Blackwell Real GPU Energy (n=12 Seeds)\n(Ver C Sweeps All Baselines & Ablations at -18 pp Lower HR)")
+    axes[0].set_title("(a) High-P/R Blackwell Real GPU Energy (n=12 Seeds)\n(CoordCache Cuts Up to -16.9% Joules at -18 pp Lower HR)")
     axes[0].legend(loc="upper left", ncol=2, frameon=True, fontsize=7.4)
 
     dfc = _load_concat(list(v5_dir.glob("concurrent_bw_s*/exp3_concurrent_vllm_server_predictable_sequences.csv")))
@@ -281,9 +281,9 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
         ("E_semantic_lfu", "Semantic LFU", "#c0392b"),
         ("J_doc_lfu", "Document-LFU", "#d97706"),
         ("F_static_concentration", "Static Conc.", "#8d5b4c"),
-        ("G_direct_only", "Ver A (Direct, T=1)", "#457b9d"),
-        ("I_coordinated_async", "Ver C Async (T=5)", "#1b998b"),
-        ("I_coordinated_sync", "Ver C (Ours, T=1)", "#081c15"),
+        ("G_direct_only", "Direct-Only (T=1)", "#457b9d"),
+        ("I_coordinated_async", "CoordCache Async (T=5)", "#1b998b"),
+        ("I_coordinated_sync", "CoordCache (Ours, T=1)", "#081c15"),
     ]
     xc = np.arange(2)
     wc = 0.13
@@ -309,7 +309,7 @@ def plot_exp3e_longctx_and_concurrent(v5_dir: Path, fig_dir: Path) -> Path:
     ], fontsize=8.0)
     axes[1].set_ylabel("P95 End-to-End Request Latency (s)")
     axes[1].set_ylim(0, 4.55)
-    axes[1].set_title("(b) Equal-Footing Multi-User vllm serve (Blackwell, n=10)\n(Ver C Beats LFU, Static, Doc-LFU & Ver A; Prometheus /metrics)")
+    axes[1].set_title("(b) Multi-User vllm serve Continuous Batching (Blackwell, n=10)\n(Cyclic Sequences; CoordCache Beats All Baselines, Prometheus)")
     axes[1].legend(loc="upper left", ncol=2, frameon=True, fontsize=7.3)
 
     fig.tight_layout()
@@ -329,7 +329,7 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
     ax2 = ax1.twinx()
     for cid, lbl, col, mk in [
         ("E_semantic_lfu", "Semantic LFU (Energy)", "#c0392b", "s"),
-        ("I_coordinated_counterfactual", "Ver C (Energy)", "#081c15", "o"),
+        ("I_coordinated_counterfactual", "CoordCache (Energy)", "#081c15", "o"),
     ]:
         sub = dft[dft["config_id"] == cid]
         em = [sub[sub["sim_threshold"] == t]["energy_joules"].mean() / 1000.0 for t in taus]
@@ -343,7 +343,7 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
     ax2.set_ylabel("Adversarial False Reuse Rate (%)", color="#2980b9")
     ax2.tick_params(axis="y", labelcolor="#2980b9")
     ax2.spines["right"].set_visible(True)
-    ax1.set_title("(a) Adversarial Near-Miss Sensitivity (Exp 3F)\n(0.00% False Hits Across tau in [0.90, 0.94])")
+    ax1.set_title("(a) Adversarial Near-Miss Sensitivity\n(0.00% False Hits Across tau in [0.90, 0.94])")
     h1, l1 = ax1.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
     ax1.legend(h1 + h2, l1 + l2, loc="lower left", bbox_to_anchor=(0.01, 0.01), fontsize=7.3, frameon=True)
@@ -353,9 +353,9 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
     cfgs = [
         ("E_semantic_lfu", "Semantic\nLFU"),
         ("F_static_concentration", "Static\nConc."),
-        ("G_direct_only", "Ver A\n(Direct)"),
-        ("H_raw_counterfactual", "Ver B\n(Raw)"),
-        ("I_coordinated_counterfactual", "Ver C\n(Ours)"),
+        ("G_direct_only", "Direct-\nOnly"),
+        ("H_raw_counterfactual", "Unreg.\nReplay"),
+        ("I_coordinated_counterfactual", "CoordCache\n(Ours)"),
     ]
     xb = np.arange(len(cfgs))
     wb = 0.34
@@ -365,7 +365,7 @@ def plot_exp3f_threshold_and_calibration(v4_dir: Path, fig_dir: Path) -> Path:
     l_c = [_ci95(df_l[df_l["config_id"] == c]["energy_joules"].to_numpy(float) / 1000.0) for c, _ in cfgs]
 
     axes[1].bar(xb - wb / 2, u_m, width=wb, yerr=u_c, capsize=3, color="#e67e22", edgecolor="#111", linewidth=0.7, label="Uncalibrated (fixed P/R = 2.93)")
-    axes[1].bar(xb + wb / 2, l_m, width=wb, yerr=l_c, capsize=3, color="#1b998b", edgecolor="#111", linewidth=0.7, hatch="//", label="Live Physics Calibrated (cal_PR = 0.38)")
+    axes[1].bar(xb + wb / 2, l_m, width=wb, yerr=l_c, capsize=3, color="#1b998b", edgecolor="#111", linewidth=0.7, hatch="//", label="Live Physics Calibrated (est. P/R = 0.38)")
     axes[1].annotate("-21.4%\n(beats LFU)", xy=(4 + wb / 2, l_m[4] + 1.4), xytext=(3.15, 28.4),
                      arrowprops={"arrowstyle": "->", "color": "#081c15", "lw": 1.3}, fontsize=8.3, fontweight="bold", color="#081c15")
     axes[1].set_xticks(xb)
@@ -402,9 +402,17 @@ def main() -> None:
         plot_exp3e_longctx_and_concurrent(v5_dir, fig_dir),
         plot_exp3f_threshold_and_calibration(v4_dir, fig_dir),
     ]
+    sub_img_dirs = [
+        proj / "paper" / "submissions" / s / "images"
+        for s in ("neurips", "iclr", "mlsys")
+    ]
     for out in outputs:
-        (paper_img / out.name).write_bytes(out.read_bytes())
-        print("Saved & synced to paper/images:", out.name)
+        raw = out.read_bytes()
+        (paper_img / out.name).write_bytes(raw)
+        for sd in sub_img_dirs:
+            if sd.exists():
+                (sd / out.name).write_bytes(raw)
+        print("Saved & synced to paper/images and submissions:", out.name)
 
 
 if __name__ == "__main__":
