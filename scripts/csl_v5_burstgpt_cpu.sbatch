@@ -15,7 +15,7 @@ CSV_PATH="data/BurstGPT_without_fails_1.csv"
 if [ ! -f "$CSV_PATH" ]; then
   echo ">>> Downloading real public BurstGPT trace..."
   curl -L --fail -o "$CSV_PATH" \
-    "https://raw.githubusercontent.com/HPMLL/BurstGPT/main/data/BurstGPT_without_fails_1.csv" || true
+    "https://github.com/HPMLL/BurstGPT/releases/download/v2.0/BurstGPT_without_fails_1.csv" || true
 fi
 
 TRACE_ARG=""

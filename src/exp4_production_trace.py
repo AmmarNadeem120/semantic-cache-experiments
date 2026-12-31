@@ -31,7 +31,7 @@ from .policies import (
 
 # Real BurstGPT trace URL (Wang et al., 2024 - public GitHub release)
 BURSTGPT_DEFAULT_URL = (
-    "https://raw.githubusercontent.com/HPMLL/BurstGPT/main/data/BurstGPT_without_fails_1.csv"
+    "https://github.com/HPMLL/BurstGPT/releases/download/v2.0/BurstGPT_without_fails_1.csv"
 )
 
 
