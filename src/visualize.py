@@ -9,6 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 # Clean, refined styling with a diverse, non-monochrome palette
 plt.rcParams.update(
@@ -238,7 +239,8 @@ def plot_exp2_ablation(results_dir: Path, fig_dir: Path) -> Path:
 def plot_exp2_cost_ratio_sweep(results_dir: Path, fig_dir: Path) -> Path:
     df = pd.read_csv(results_dir / "exp2_cost_ratio_sweep.csv")
     workloads = ["uniform", "changing_popularity", "predictable_sequences"]
-    policies = ["lfu", "prefix_aware_baseline", "static_concentration", "counterfactual_direct", "counterfactual_full"]
+    focal_p = "counterfactual_coordinated" if "counterfactual_coordinated" in set(df["policy"].unique()) else "counterfactual_full"
+    policies = ["lfu", "prefix_aware_baseline", "static_concentration", "counterfactual_direct", focal_p]
 
     fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4), sharey=False)
     for ax, wl in zip(axes, workloads):
@@ -249,8 +251,8 @@ def plot_exp2_cost_ratio_sweep(results_dir: Path, fig_dir: Path) -> Path:
         for p in policies:
             p_means = sub[sub["policy"] == p].groupby("P_over_R")["total_cost"].mean()
             rel = [(p_means[r] / lfu_means[r] - 1.0) * 100.0 for r in ratios]
-            lw = 2.6 if p == "counterfactual_full" else 1.7
-            marker = "o" if p == "counterfactual_full" else "s"
+            lw = 2.6 if p == focal_p else 1.7
+            marker = "o" if p == focal_p else "s"
             ax.plot(
                 ratios,
                 rel,
@@ -397,7 +399,8 @@ def plot_phase3_matched_window(results_dir: Path, fig_dir: Path) -> Path:
         for wl in workloads:
             vals = df[(df["workload_name"] == wl) & (df["policy_name"] == p)]["total_cost"].to_numpy()
             means.append(float(np.mean(vals)))
-            cis.append(1.96 * float(np.std(vals, ddof=1)) / np.sqrt(len(vals)))
+            t_crit = float(stats.t.ppf(0.975, df=max(1, len(vals) - 1)))
+            cis.append(t_crit * float(np.std(vals, ddof=1)) / np.sqrt(len(vals)))
         hatch = "//" if p == "counterfactual_coordinated" else None
         ax.bar(
             x + offsets[idx],

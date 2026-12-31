@@ -44,9 +44,9 @@ def make_policy(name: str, sem_cap: int, pref_cap: int, window: int, seed: int):
             prefix_cap=pref_cap,
             window_size=window,
             seed=seed,
-            margin_p_mult=2.0,
-            enable_block_swaps=True,
-            require_recent_nonharm=True,
+            margin_p_mult=1.0,
+            enable_block_swaps=False,
+            require_recent_nonharm=False,
         )
     return POLICY_REGISTRY[name](semantic_cap=sem_cap, prefix_cap=pref_cap, window_size=window, seed=seed)
 

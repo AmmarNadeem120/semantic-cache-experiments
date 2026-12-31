@@ -1,0 +1,13 @@
+sim_threshold,config_id,energy_joules,semantic_hit_rate_pct,false_cache_reuse_rate_pct,uncached_input_tokens,mean_f1
+0.82,E_semantic_lfu,32809.48,43.07,10.74,440947.4,0.22
+0.82,I_coordinated_counterfactual,31362.54,43.53,10.12,399759.0,0.22
+0.86,E_semantic_lfu,35233.08,40.2,4.33,477991.2,0.23
+0.86,I_coordinated_counterfactual,35897.76,38.73,3.91,483466.6,0.23
+0.9,E_semantic_lfu,36832.72,37.33,0.0,493548.0,0.23
+0.9,I_coordinated_counterfactual,36783.64,37.13,0.0,488358.0,0.24
+0.92,E_semantic_lfu,37165.3,36.27,0.0,499828.0,0.23
+0.92,I_coordinated_counterfactual,36512.65,36.47,0.0,483787.6,0.23
+0.94,E_semantic_lfu,38087.94,33.8,0.2,497063.4,0.23
+0.94,I_coordinated_counterfactual,38758.44,32.67,0.0,510824.4,0.23
+0.96,E_semantic_lfu,39711.71,31.27,0.22,531062.6,0.23
+0.96,I_coordinated_counterfactual,40685.17,29.2,0.21,544960.2,0.23

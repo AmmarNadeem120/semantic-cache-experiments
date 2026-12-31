@@ -49,6 +49,13 @@ COLORS = {
 }
 
 
+def _aligned_pair(sub: pd.DataFrame, focal: str, base: str, metric: str) -> tuple[np.ndarray, np.ndarray]:
+    fa = sub[sub["config_id"] == focal][["seed", metric]].drop_duplicates("seed")
+    ba = sub[sub["config_id"] == base][["seed", metric]].drop_duplicates("seed")
+    m = fa.merge(ba, on="seed", suffixes=("_f", "_b")).sort_values("seed")
+    return m[f"{metric}_f"].to_numpy(float), m[f"{metric}_b"].to_numpy(float)
+
+
 def paired_test(f_vals: np.ndarray, b_vals: np.ndarray) -> dict:
     diff = b_vals - f_vals
     md = float(diff.mean())
@@ -246,10 +253,10 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
             print(f"\n--- Mistral Qasper | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
             print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
             for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
-                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
                 for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
-                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
-                    mq_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+                    fv, bv = _aligned_pair(sub, "I_coordinated_counterfactual", base, metric)
+                    if len(fv) >= 2:
+                        mq_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
         pd.DataFrame(mq_stats).to_csv(out_analysis / "exp3d_mistral_qasper_paired_stats.csv", index=False)
 
     mis_n_dir = v2_dir / "mistral_narrativeqa"
@@ -265,10 +272,10 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
             print(f"\n--- Mistral NarrativeQA | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
             print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
             for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
-                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
                 for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
-                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
-                    mn_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+                    fv, bv = _aligned_pair(sub, "I_coordinated_counterfactual", base, metric)
+                    if len(fv) >= 2:
+                        mn_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
         pd.DataFrame(mn_stats).to_csv(out_analysis / "exp3_mistral_narrativeqa_paired_stats.csv", index=False)
 
     nqa_14k_dir = v2_dir / "narrativeqa_8b_14k"
@@ -284,10 +291,10 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
             print(f"\n--- Qwen3-8B 12.5k NarrativeQA | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
             print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
             for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
-                fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
                 for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
-                    bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
-                    l_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+                    fv, bv = _aligned_pair(sub, "I_coordinated_counterfactual", base, metric)
+                    if len(fv) >= 2:
+                        l_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
         pd.DataFrame(l_stats).to_csv(out_analysis / "exp3_narrativeqa_8b_14k_paired_stats.csv", index=False)
 
     for tag, folder, pat, out_csv in [
@@ -310,10 +317,10 @@ def analyze_all(v2_dir: Path, fig_dir: Path) -> None:
                 print(f"\n--- {tag} | {wl} | cal_PR={sub['calibrated_p_over_r'].mean():.2f} ---")
                 print(sub.groupby("config_id")[["energy_joules", "eval_wall_sec", "p95_latency_sec", "semantic_hit_rate_pct", "prefix_misses", "uncached_input_tokens", "mean_f1", "false_cache_reuse_rate_pct"]].mean().round(2).to_string())
                 for metric in ["energy_joules", "uncached_input_tokens", "p95_latency_sec", "eval_wall_sec"]:
-                    fv = sub[sub["config_id"] == "I_coordinated_counterfactual"].sort_values("seed")[metric].to_numpy(float)
                     for base in ["E_semantic_lfu", "F_static_concentration", "G_direct_only"]:
-                        bv = sub[sub["config_id"] == base].sort_values("seed")[metric].to_numpy(float)
-                        m_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
+                        fv, bv = _aligned_pair(sub, "I_coordinated_counterfactual", base, metric)
+                        if len(fv) >= 2:
+                            m_stats.append({"workload": wl, "metric": metric, "baseline": base, **paired_test(fv, bv)})
             pd.DataFrame(m_stats).to_csv(out_analysis / out_csv, index=False)
 
 
