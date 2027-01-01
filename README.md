@@ -6,6 +6,8 @@ Code, formal verification, simulation benchmarks, and dual-family production **v
 
 ![Architecture Overview](paper/images/architecture_diagram.png)
 
+See **[FAQ.md](FAQ.md)** for plain-English answers on workload fit, short-prompt/reasoning fallback, accuracy guarantees, and production scaling (100B--1T models and multi-replica deployments).
+
 ## Headline Results
 
 ### 1. Theory & Phenomenon Verification
